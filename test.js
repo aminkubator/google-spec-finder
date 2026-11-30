@@ -1,0 +1,200 @@
+// Run: node test.js
+const assert = require('assert');
+const fs = require('fs');
+const vm = require('vm');
+
+// Fake network: URL -> body (string or object). Anything else is a 404.
+const NET = {
+  'https://download.lineageos.org/api/v2/oems': [
+    { name: 'Samsung', devices: [{ model: 'a52q', name: 'Galaxy A52 4G' }] },
+    { name: 'Xiaomi', devices: [{ model: 'alioth', name: 'POCO F3 / Redmi K40' }] },
+  ],
+  'https://raw.githubusercontent.com/LineageOS/lineage_wiki/HEAD/_data/devices/alioth.yml':
+    'codename: alioth\ncurrent_branch: 23.0\nmaintainers: [someone, other]\n',
+  'https://raw.githubusercontent.com/crdroidandroid/android_vendor_crDroidOTA/HEAD/alioth.json':
+    { response: [{ maintainer: 'ray', version: '13.1', filename: 'crDroidAndroid-17.0-2026-alioth-v13.1.zip', forum: 'https://xdaforums.com/t/x' }] },
+  'https://raw.githubusercontent.com/Evolution-X/OTA/HEAD/builds/alioth.json':
+    { response: [{ maintainer: 'evo', version: '12.4', filename: 'x', forum: 'javascript:alert(1)', currently_maintained: false }] },
+};
+NET['https://raw.githubusercontent.com/ophub/amlogic-s9xxx-armbian/HEAD/build-armbian/armbian-files/common-files/etc/model_database.conf'] = `# comment line
+105 :HG680P,BTV-9 :s905x :a.dtb :u.bin :NA :NA :2+8G,100Mb-Nic :stable/all :amlogic :meson-gxl :uEnv.txt :rapdodge :s905x :yes
+106 :B860H :s905x :b.dtb :u.bin :NA :NA :2+8G,100Mb-Nic :stable/all :amlogic :meson-gxl :uEnv.txt :sibondt :s905x-b860h :yes
+107 :ZTE-B860H-V5 :s905x2 :c.dtb :u.bin :NA :NA :2+8G :stable/all :amlogic :g12a :uEnv.txt :x :s905x2-b860h :yes
+108 :X96-Mini :s905w :d.dtb :u.bin :NA :NA :NA :stable/all :amlogic :meson-gxl :uEnv.txt :y :s905w-x96-mini :no
+r703 :H96-Max-M2 :rk3528 :e.dtb :NA :u.itb :idb.img :4GB :rk35xx/all :rockchip :rk3528 :armbianEnv.txt :z :h96-max-m2 :yes
+`;
+// Wikipedia: search -> parsed page HTML (a spec list with rowspan/colspan/footnotes, and a product infobox).
+const WIKI = 'https://en.wikipedia.org/w/api.php?format=json&formatversion=2&action=';
+const wikiSearch = (q, ...titles) => (NET[`${WIKI}query&list=search&srlimit=2&srprop=redirecttitle&srsearch=${encodeURIComponent(q)}`] =
+  { query: { search: titles.map(title => ({ title })) } });
+const wikiPage = (title, text) => (NET[`${WIKI}parse&prop=text&disableeditsection=1&disabletoc=1&page=${encodeURIComponent(title)}`] = { parse: { text } });
+wikiSearch('elitedesk 800 g3', 'List of HP business desktops');
+wikiPage('List of HP business desktops', `<table class="wikitable sortable"><tbody>
+<tr><th rowspan="2">Model</th><th colspan="2">RAM</th><th rowspan="2">Released</th></tr>
+<tr><th>Type</th><th>Max</th></tr>
+<tr><th colspan="4">Elite line</th></tr>
+<tr><td>HP EliteDesk 800 G3<sup class="reference">[5]</sup></td><td rowspan="2">DDR4, 4</td><td>64&#160;GB</td><td>Q1 2017</td></tr>
+<tr><td>HP EliteOne 800 G3</td><td>32 GB</td><td><p>Q2 2017</p><p>Q3 2017</p></td></tr>
+<tr><td>HP EliteDesk 800 G4</td><td>DDR4, 4</td><td colspan="2">n/a</td></tr>
+</tbody></table>`);
+wikiSearch('elitedesk 800 g9', 'List of HP business desktops');
+wikiSearch('eliteone 800 g3', 'List of HP business desktops');
+wikiSearch('canon eos m50', 'Canon EOS M50 Mark II', 'Canon EOS M50');
+wikiPage('Canon EOS M50 Mark II', '<table class="infobox"><caption>M50 II</caption><tr><th>Sensor</th><td>APS-C</td></tr></table>');
+wikiPage('Canon EOS M50', `<table class="infobox hproduct"><caption>Canon EOS M50</caption>
+<tr><td colspan="2"><img src="x"></td></tr><tr><th colspan="2">Overview</th></tr>
+<tr><th>Sensor</th><td>APS-C<style>.x{}</style></td></tr><tr><th>ISO</th><td>100 – 25,600</td></tr></table>`);
+wikiSearch('canon 450d', 'Canon EOS 450D');
+wikiPage('Canon EOS 450D', '<table class="infobox"><tr><th>Sensor</th><td>APS-C</td></tr></table>');
+wikiSearch('sony a6400', 'Sony α6400');
+wikiPage('Sony α6400', '<table class="infobox"><tr><th>Sensor</th><td>APS-C</td></tr></table>');
+const store = {};
+const load = (file, extra) => {
+  const ctx = vm.createContext({
+    chrome: {
+      runtime: { onMessage: { addListener() {} } },
+      storage: { session: {
+        get: async k => (k in store ? { [k]: store[k] } : {}),
+        set: async o => Object.assign(store, o),
+      } },
+    },
+    fetch: async url => ({
+      ok: url in NET,
+      json: async () => NET[url],
+      text: async () => NET[url],
+    }),
+  });
+  vm.runInContext(fs.readFileSync(`${__dirname}/${file}`, 'utf8') + extra, ctx);
+  return ctx;
+};
+const { detect } = load('detect.js', ';globalThis.detect = detect;');
+const { parseSpecs, getRoms, androidNote, getStb, rom, gsmLink, getWiki } = load('background.js', ';Object.assign(globalThis, { parseSpecs, getRoms, androidNote, getStb, rom, gsmLink, getWiki });');
+const plain = v => JSON.parse(JSON.stringify(v)); // values from another vm realm
+
+let r = detect('harga hp Samsung Galaxy A54 bekas');
+assert.strictEqual(r.category.id, 'phone');
+assert.strictEqual(r.name, 'samsung galaxy a54');
+assert.strictEqual(r.official, 'samsung.com');
+assert.strictEqual(detect('laptop asus vivobook 14 second').category.id, 'laptop');
+assert.strictEqual(detect('jual rtx 4060 murah').category.id, 'pc');
+assert.strictEqual(detect('hp ram 8gb murah').category.id, 'phone');
+assert.strictEqual(detect('resep nasi goreng'), null);
+assert.strictEqual(detect('hp'), null);
+assert.strictEqual(detect('blackberry q10 bekas').category.id, 'phone');
+assert.strictEqual(detect('stb hg680p bekas').name, 'hg680p');
+assert.strictEqual(detect('tv box x96 mini').category.id, 'stb');
+assert.strictEqual(detect('huawei matebook d14').category.id, 'laptop');
+// "hp" + product line is the HP brand, not handphone; phone brands' other gear isn't a phone.
+const cat = q => detect(q)?.category.id;
+assert.deepStrictEqual(detect('hp elitedesk 800 g3'), detect('elitedesk 800 g3'));
+for (const [q, id] of [
+  ['minipc elitedesk 800 g3', 'desktop'], ['optiplex 7050 micro', 'desktop'], ['hp proliant dl380 gen9', 'server'],
+  ['synology ds220+', 'server'], ['hp zbook 15 g5', 'laptop'], ['samsung galaxy book 3', 'laptop'],
+  ['galaxy watch 6', 'wearable'], ['redmi buds 5 pro', 'audio'], ['hp laserjet m1132', 'printer'],
+  ['huawei modem e5577', 'network'], ['rog ally', 'console'], ['xiaomi tv a2', 'tv'],
+  ['xiaomi cctv c300', 'iot'], ['tp-link tapo c200', 'iot'], ['smart plug tuya', 'iot'], ['sonoff basic r2', 'iot'],
+  ['ip camera ezviz', 'iot'], ['raspberry pi 5 mini pc', 'board'], ['esp32 devkit', 'board'], ['orange pi zero 3', 'board'],
+  ['kamera canon eos m50', 'camera'], ['hp kamera bagus', 'phone'], ['laptop asus vivobook 14 oled', 'laptop'],
+]) assert.strictEqual(cat(q), id, q);
+assert.strictEqual(detect('elitedesk 800 g3').official, 'hp.com');
+assert.strictEqual(cat('how to watch movies'), undefined);
+
+// GSMArena OS strings -> install-Android note.
+const note = (name, os) => androidNote(name, os)?.split(/[:,]/)[0];
+assert.strictEqual(androidNote('Samsung Galaxy A54', 'Android 13, One UI 5.1'), null);
+assert.strictEqual(note('Apple iPhone 15', 'iOS 17, upgradable to iOS 18'), 'Perangkat Apple');
+assert.strictEqual(note('Apple iPad Air', 'iPadOS 17'), 'Perangkat Apple');
+assert.strictEqual(note('Huawei P60 Pro', 'HarmonyOS 3.1'), 'HarmonyOS');
+assert.strictEqual(note('Huawei Mate 20', 'Android 9.0 (Pie), EMUI 9'), 'Huawei/Honor menutup layanan unlock bootloader sejak 2018');
+assert.strictEqual(note('BlackBerry Q10', 'BlackBerry 10.1, upgradable to 10.3'), 'BlackBerry OS / BlackBerry 10');
+assert.strictEqual(note('BlackBerry Bold 9900', 'BlackBerry OS 7'), 'BlackBerry OS / BlackBerry 10');
+assert.strictEqual(note('Nokia N8', 'Symbian^3'), 'Symbian / Series 40');
+assert.strictEqual(note('Microsoft Lumia 950', 'Microsoft Windows 10'), 'Windows Phone');
+assert.strictEqual(note('Nokia Lumia 520', 'Microsoft Windows Phone 8'), 'Windows Phone');
+assert.strictEqual(note('HTC HD2', 'Microsoft Windows Mobile 6.5 Professional'), 'Windows Mobile');
+assert.strictEqual(note('Nokia N900', 'Maemo 5 OS'), 'Maemo/MeeGo (Nokia N900/N9)');
+assert.strictEqual(androidNote('vivo S40', 'Android 15, Funtouch 15'), null); // name must not trigger OS notes
+assert.strictEqual(note('Nokia 8110 4G', 'KaiOS'), 'OS ini bukan Android dan belum ada port Android yang dikenal. Coba cek XDA.');
+
+const specs = parseSpecs(`
+  <h1 class="t" data-spec="modelname">Samsung Galaxy A54</h1>
+  <span data-spec="released-hl">Released 2023</span>
+  <td class="nfo" data-spec="displaysize">6.4 inches, 100.5 cm<sup>2</sup></td>
+  <td class="nfo" data-spec="os">Android 13, One UI</td>
+  <td class="nfo" data-spec="chipset">Exynos 1380 (5 nm)</td>
+  <td class="nfo" data-spec="sar-us">0.81 W/kg &nbsp; &amp; more</td>
+  <td class="nfo" data-spec="nfc">Yes<br>market dependent</td>
+  <td class="nfo" data-spec="price">&#36;&thinsp;161</td>`);
+assert.deepStrictEqual(plain(specs), {
+  name: 'Samsung Galaxy A54',
+  android: true,
+  note: null,
+  rows: [
+    ['Ukuran layar', '6.4 inches, 100.5 cm2'],
+    ['OS', 'Android 13, One UI'],
+    ['Chipset', 'Exynos 1380 (5 nm)'],
+    ['NFC', 'Yes, market dependent'],
+    ['Harga', '$ 161'],
+  ],
+});
+assert.strictEqual(parseSpecs('<h1 data-spec="modelname">X</h1>').android, false);
+
+(async () => {
+  // GSMArena name with brand prefix matches a LineageOS name split on "/".
+  assert.deepStrictEqual(plain(await getRoms('Xiaomi Poco F3')), {
+    codename: 'alioth',
+    roms: [
+      { name: 'LineageOS', version: '23.0 (Android 16)', by: 'someone, other', url: 'https://wiki.lineageos.org/devices/alioth' },
+      { name: 'crDroid', version: 'v13.1 (Android 17)', by: 'ray', url: 'https://xdaforums.com/t/x' },
+    ], // Evolution X skipped: no longer maintained
+  });
+  // "4G" suffix ignored; device without wiki/OTA data yields no ROMs.
+  assert.deepStrictEqual(plain(await getRoms('Samsung Galaxy A52')), { codename: 'a52q', roms: [] });
+  assert.deepStrictEqual(plain(await getRoms('Nokia 3310')), { codename: null, roms: [] });
+
+  // GSMArena link cache: only valid device URLs are stored.
+  const dev = 'https://www.gsmarena.com/samsung_galaxy_a54-12070.php';
+  assert.strictEqual(await gsmLink('a54'), null);
+  assert.strictEqual(await gsmLink('a54', dev), dev);
+  assert.strictEqual(await gsmLink('a54'), dev);
+  assert.strictEqual(await gsmLink('evil', 'https://evil.io/x-1.php'), null);
+
+  // Security: device names that collide with Object.prototype keys find nothing.
+  assert.deepStrictEqual(plain(await getRoms('constructor')), { codename: null, roms: [] });
+  // Security: third-party ROM links only to trusted hosts.
+  for (const bad of ['javascript:alert(1)', 'http://xdaforums.com/t/x', 'https://xdaforums.com.evil.io/t', 'https://evil.io/xdaforums.com/'])
+    assert.strictEqual(rom('x', 'v', 'm', bad).url, null, bad);
+  assert.strictEqual(rom('x', 'v', 'm', 'https://forum.xda-developers.com/t/1').url, 'https://forum.xda-developers.com/t/1');
+
+  // STB: best alias wins; variant tokens the query lacks ("v5") rule a row out.
+  const models = async q => (await getStb(q)).map(d => d.model).join(';');
+  assert.strictEqual(await models('zte b860h'), 'B860H');
+  assert.strictEqual(await models('b860h v5'), 'ZTE-B860H-V5');
+  assert.strictEqual(await models('hg680p'), 'HG680P,BTV-9');
+  assert.strictEqual(await models('indihome'), '');
+  const [mini] = await getStb('x96 mini');
+  assert.strictEqual(mini.chip, '4x Cortex-A53 · Mali-450');
+  // No ready image -> ophub is "Sulit", so CoreELEC (Mudah) is listed first.
+  assert.deepStrictEqual(plain(mini.images.map(i => [i.name, i.ease])),
+    [['CoreELEC (Kodi)', 'Mudah'], ['Armbian (ophub)', 'Sulit'], ['OpenWrt (ophub)', 'Sulit']]);
+  const [rk] = await getStb('h96 max m2');
+  assert.deepStrictEqual(plain(rk.images.map(i => [i.name, i.ease])), [['Armbian (ophub)', 'Sedang'], ['OpenWrt (ophub)', 'Sedang']]);
+  // Wikipedia: the exact model row wins over a sibling sharing its numbers ("EliteOne 800 G3");
+  // rowspan/colspan expanded, footnotes and group-title rows dropped.
+  assert.deepStrictEqual(plain(await getWiki('minipc elitedesk 800 g3')), {
+    label: 'HP EliteDesk 800 G3', title: 'List of HP business desktops',
+    url: 'https://en.wikipedia.org/wiki/List_of_HP_business_desktops',
+    rows: [['RAM Type', 'DDR4, 4'], ['RAM Max', '64 GB'], ['Released', 'Q1 2017']],
+  });
+  assert.deepStrictEqual(plain((await getWiki('eliteone 800 g3')).rows),
+    [['RAM Type', 'DDR4, 4'], ['RAM Max', '32 GB'], ['Released', 'Q2 2017, Q3 2017']]);
+  assert.strictEqual(await getWiki('elitedesk 800 g9'), null); // numbers must match, no near miss
+  // Infobox: exact title beats "Mark II"; header/image rows skipped; commas inside values kept.
+  const cam = await getWiki('kamera canon eos m50');
+  assert.strictEqual(cam.title, 'Canon EOS M50');
+  assert.deepStrictEqual(plain(cam.rows), [['Sensor', 'APS-C'], ['ISO', '100 – 25,600']]);
+  // Spelling variants: "450 d" is written "450D", "a6400" is "α6400".
+  assert.strictEqual((await getWiki('kamera canon 450 d')).title, 'Canon EOS 450D');
+  assert.strictEqual((await getWiki('sony a6400 kamera')).title, 'Sony α6400');
+  console.log('ok');
+})();

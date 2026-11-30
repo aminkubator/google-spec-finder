@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "Spec Finder for Google",
+  "version": "0.1.0",
+  "description": "Menampilkan spesifikasi HP, tablet, laptop dan hardware langsung di hasil pencarian Google.",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "https://www.gsmarena.com/*",
+    "https://en.wikipedia.org/w/api.php*",
+    "https://download.lineageos.org/api/*",
+    "https://raw.githubusercontent.com/LineageOS/lineage_wiki/*",
+    "https://raw.githubusercontent.com/crdroidandroid/android_vendor_crDroidOTA/*",
+    "https://raw.githubusercontent.com/Evolution-X/OTA/*",
+    "https://raw.githubusercontent.com/ophub/amlogic-s9xxx-armbian/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.google.com/search*", "https://www.google.co.id/search*"],
+      "js": ["detect.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
