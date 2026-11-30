@@ -39,6 +39,15 @@ wikiPage('List of HP business desktops', `<table class="wikitable sortable"><tbo
 </tbody></table>`);
 wikiSearch('elitedesk 800 g9', 'List of HP business desktops');
 wikiSearch('eliteone 800 g3', 'List of HP business desktops');
+// CPU lists: the row name spans header cells ("Core i5 | 12400F") or Model-column cells ("Intel Processor | N100").
+wikiSearch('intel core i5 12400f', 'List of Intel Core desktop processors');
+wikiSearch('intel n100', 'List of Intel Core desktop processors');
+wikiPage('List of Intel Core desktop processors', `<table class="wikitable sortable"><tbody>
+<tr><th>Processor branding</th><th>Model</th><th>Cores</th><th>E-cores</th></tr>
+<tr><th rowspan="2">Core i5</th><th>12400</th><td>6 (12)</td><td>—N/a</td></tr>
+<tr><th>12400F</th><td>6 (12)</td><td>—N/a</td></tr>
+<tr><td>Intel Processor</td><td>N100</td><td>4 (4)</td><td>4</td></tr>
+</tbody></table>`);
 wikiSearch('canon eos m50', 'Canon EOS M50 Mark II', 'Canon EOS M50');
 wikiPage('Canon EOS M50 Mark II', '<table class="infobox"><caption>M50 II</caption><tr><th>Sensor</th><td>APS-C</td></tr></table>');
 wikiPage('Canon EOS M50', `<table class="infobox hproduct"><caption>Canon EOS M50</caption>
@@ -94,6 +103,8 @@ for (const [q, id] of [
   ['huawei modem e5577', 'network'], ['rog ally', 'console'], ['xiaomi tv a2', 'tv'],
   ['xiaomi cctv c300', 'iot'], ['tp-link tapo c200', 'iot'], ['smart plug tuya', 'iot'], ['sonoff basic r2', 'iot'],
   ['ip camera ezviz', 'iot'], ['raspberry pi 5 mini pc', 'board'], ['esp32 devkit', 'board'], ['orange pi zero 3', 'board'],
+  ['intel celeron n4020', 'pc'], ['xeon e5 2680 v4', 'pc'], ['core ultra 7 155h', 'pc'], ['snapdragon 8 gen 2', 'pc'],
+  ['macbook air m2', 'laptop'], ['intel nuc 11', 'desktop'],
   ['kamera canon eos m50', 'camera'], ['hp kamera bagus', 'phone'], ['laptop asus vivobook 14 oled', 'laptop'],
   ['hp pro tower 400 g9', 'desktop'], ['hp elite mini 800 g9', 'desktop'], ['hp z2 g9', 'desktop'],
   ['acer veriton x2690g', 'desktop'], ['asus expertcenter d500', 'desktop'], ['lenovo thinkstation p360', 'desktop'],
@@ -196,6 +207,11 @@ assert.strictEqual(parseSpecs('<h1 data-spec="modelname">X</h1>').android, false
   assert.deepStrictEqual(plain((await getWiki('eliteone 800 g3')).rows),
     [['RAM Type', 'DDR4, 4'], ['RAM Max', '32 GB'], ['Released', 'Q2 2017, Q3 2017']]);
   assert.strictEqual(await getWiki('elitedesk 800 g9'), null); // numbers must match, no near miss
+  // CPU rows: the full name wins ("12400F" not "12400"); "—N/a" cells dropped.
+  const cpu = await getWiki('intel core i5 12400f');
+  assert.strictEqual(cpu.label, 'Core i5 12400F');
+  assert.deepStrictEqual(plain(cpu.rows), [['Cores', '6 (12)']]);
+  assert.strictEqual((await getWiki('intel n100')).label, 'Intel Processor N100');
   // Infobox: exact title beats "Mark II"; header/image rows skipped; commas inside values kept.
   const cam = await getWiki('kamera canon eos m50');
   assert.strictEqual(cam.title, 'Canon EOS M50');

@@ -74,7 +74,7 @@ const CATEGORIES = [
   },
   {
     id: 'pc',
-    re: /\b(cpu|processor|prosesor|gpu|vga|rtx ?\d*|gtx ?\d*|rx ?\d{3,4}|radeon|geforce|ryzen|i[3579]-?\d*|ssd|nvme|hdd|motherboard|mobo|ddr[345]|psu|monitor)\b/,
+    re: /\b(cpu|processor|prosesor|gpu|vga|rtx ?\d*|gtx ?\d*|rx ?\d{3,4}|radeon|geforce|ryzen|i[3579]-?\d*|intel|amd|core ?ultra|celeron|pentium|athlon|xeon|epyc|threadripper|apple ?m\d|snapdragon|dimensity|helio|exynos|kirin|unisoc|tensor ?g\d|ssd|nvme|hdd|motherboard|mobo|ddr[345]|psu|monitor)\b/,
     sources: [['TechPowerUp', 'techpowerup.com'], ['Tom\'s Hardware', 'tomshardware.com']],
   },
 ];
@@ -112,8 +112,10 @@ const BRANDS = [
   [/\baqara\b/, 'aqara.com'],
   [/\bsonoff\b/, 'sonoff.tech'],
   [/\b(nvidia|rtx|gtx|geforce)\b/, 'nvidia.com'],
-  [/\b(amd|ryzen|radeon)\b/, 'amd.com'],
-  [/\b(intel|nuc)\b/, 'intel.com'],
+  [/\b(amd|ryzen|radeon|athlon|epyc|threadripper)\b/, 'amd.com'],
+  [/\b(intel|nuc|core ?ultra|core ?i[3579]|celeron|pentium|xeon)\b/, 'intel.com'],
+  [/\b(qualcomm|snapdragon)\b/, 'qualcomm.com'],
+  [/\b(mediatek|dimensity|helio)\b/, 'mediatek.com'],
 ];
 
 // Shopping words that would pollute a spec lookup.

@@ -247,7 +247,9 @@ async function getWiki(query) {
   return { label, title, url: `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replaceAll(' ', '_'))}`, rows: rows.slice(0, 15) };
 }
 
-// Best infobox (labelled by the page title) or table row (labelled by its first cell) for query tokens q.
+const NA = /^[—–-]?\s*n\/?a$/i; // "—N/a" cells (Wikipedia's {{N/a}})
+
+// Best infobox (labelled by the page title) or table row (labelled by its leading name cells) for query tokens q.
 // The title counts as context: an "OptiPlex" table row is labelled just "7050".
 function bestWikiMatch(q, title, html) {
   let best = null;
@@ -267,10 +269,13 @@ function bestWikiMatch(q, title, html) {
       const heads = grid.slice(0, head).filter(row => row.some(c => c !== row[0])); // not full-width group titles
       const header = c => [...new Set(heads.map(row => row[c]?.text))].join(' ').trim();
       for (const row of grid.slice(head)) {
-        const label = row[0]?.text ?? '';
-        const rows = row.slice(1)
-          .map((cell, i) => [header(i + 1), cell])
-          .filter(([h, cell], i) => h && cell.text && cell.text !== label && cell !== row[i]) // skip colspan repeats
+        // Leading header or model/branding cells name the row together: "Core i5 | 12400F", "Ryzen 5 | 5600X".
+        const n = Math.max(1, row.findIndex((c, i) => !c?.th && !/\b(model|branding)\b/i.test(header(i)))); // rows may have holes
+        const label = [...new Set(row.slice(0, n))].map(c => c?.text).join(' ');
+        const rows = row
+          .map((cell, i) => [header(i), cell, row[i - 1]])
+          .slice(n)
+          .filter(([h, cell, prev]) => h && cell.text && !NA.test(cell.text) && cell !== prev) // skip colspan repeats
           .map(([h, cell]) => [h, cell.text]);
         consider(label, rows);
       }
