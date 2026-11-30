@@ -95,8 +95,15 @@ for (const [q, id] of [
   ['xiaomi cctv c300', 'iot'], ['tp-link tapo c200', 'iot'], ['smart plug tuya', 'iot'], ['sonoff basic r2', 'iot'],
   ['ip camera ezviz', 'iot'], ['raspberry pi 5 mini pc', 'board'], ['esp32 devkit', 'board'], ['orange pi zero 3', 'board'],
   ['kamera canon eos m50', 'camera'], ['hp kamera bagus', 'phone'], ['laptop asus vivobook 14 oled', 'laptop'],
+  ['hp pro tower 400 g9', 'desktop'], ['hp elite mini 800 g9', 'desktop'], ['hp z2 g9', 'desktop'],
+  ['acer veriton x2690g', 'desktop'], ['asus expertcenter d500', 'desktop'], ['lenovo thinkstation p360', 'desktop'],
+  ['lenovo ideacentre 3', 'desktop'], ['dell vostro 3020 sff', 'desktop'], ['dell precision 3660 tower', 'desktop'],
+  ['iphone 13 pro mini', 'phone'],
 ]) assert.strictEqual(cat(q), id, q);
 assert.strictEqual(detect('elitedesk 800 g3').official, 'hp.com');
+assert.strictEqual(detect('hp pro tower 400 g9').official, 'hp.com');
+assert.strictEqual(detect('acer veriton x2690g').official, 'acer.com');
+assert.notStrictEqual(cat('xiaomi tower fan'), 'desktop');
 assert.strictEqual(cat('how to watch movies'), undefined);
 
 // GSMArena OS strings -> install-Android note.

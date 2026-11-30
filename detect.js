@@ -24,7 +24,7 @@ const CATEGORIES = [
   },
   {
     id: 'desktop',
-    re: /\b(mini ?pc|desktop|pc rakitan|all ?in ?one|aio|elitedesk|prodesk|optiplex|thinkcentre|nuc|imac|mac ?mini|mac ?studio|mac ?pro)\b/,
+    re: /\b(mini ?pc|desktop|pc rakitan|all ?in ?one|aio|u?sff|\d+ tower|elitedesk|prodesk|(pro|elite) ?(tower|sff|mini) \d{3}|z[1-8]( mini)? g\d+|optiplex|thinkcentre|thinkstation|ideacentre|veriton|expertcenter|nuc|imac|mac ?mini|mac ?studio|mac ?pro)\b/,
     sources: [['ServeTheHome', 'servethehome.com'], ['Notebookcheck', 'notebookcheck.net']],
   },
   {
@@ -89,11 +89,11 @@ const BRANDS = [
   [/\binfinix\b/, 'infinixmobility.com'],
   [/\boneplus\b/, 'oneplus.com'],
   [/\b(huawei|honor)\b/, 'huawei.com'],
-  [/\b(asus|rog|tuf|vivobook|zenbook|expertbook)\b/, 'asus.com'],
-  [/\b(lenovo|thinkpad|thinkbook|ideapad|yoga|legion|loq|thinkcentre|thinksystem)\b/, 'lenovo.com'],
-  [/\b(acer|aspire|swift|nitro|predator|travelmate)\b/, 'acer.com'],
+  [/\b(asus|rog|tuf|vivobook|zenbook|expertbook|expertcenter)\b/, 'asus.com'],
+  [/\b(lenovo|thinkpad|thinkbook|ideapad|yoga|legion|loq|thinkcentre|thinkstation|ideacentre|thinksystem)\b/, 'lenovo.com'],
+  [/\b(acer|aspire|swift|nitro|predator|travelmate|veriton)\b/, 'acer.com'],
   // "hp" alone means handphone in Indonesian, so HP laptops match by product line only.
-  [/\b(pavilion|victus|omen|envy|spectre|elitebook|probook|zbook|dragonfly|elitedesk|prodesk|proliant|laserjet|deskjet|officejet)\b/, 'hp.com'],
+  [/\b(pavilion|victus|omen|envy|spectre|elitebook|probook|zbook|dragonfly|elitedesk|prodesk|(pro|elite) ?(tower|sff|mini) \d{3}|z[1-8]( mini)? g\d+|proliant|laserjet|deskjet|officejet)\b/, 'hp.com'],
   [/\b(dell|latitude|inspiron|vostro|xps|precision|alienware|optiplex|poweredge)\b/, 'dell.com'],
   [/\b(msi|katana)\b/, 'msi.com'],
   [/\b(sony|playstation|ps[2-5]|bravia)\b/, 'sony.com'],
