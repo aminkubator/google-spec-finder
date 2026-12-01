@@ -7,6 +7,10 @@
   "host_permissions": [
     "https://www.gsmarena.com/*",
     "https://en.wikipedia.org/w/api.php*",
+    "https://www.intel.com/content/www/us/en/products/sku/*",
+    "https://www.amd.com/en/products/*",
+    "https://www.mediatek.com/products/*",
+    "https://www.qualcomm.com/*/products/*",
     "https://download.lineageos.org/api/*",
     "https://raw.githubusercontent.com/LineageOS/lineage_wiki/*",
     "https://raw.githubusercontent.com/crdroidandroid/android_vendor_crDroidOTA/*",

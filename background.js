@@ -30,11 +30,13 @@ const OTA_ROMS = [
   ['Evolution X', `${RAW}/Evolution-X/OTA/HEAD/builds/`],
 ];
 
-chrome.runtime.onMessage.addListener(({ specs, rom: name, stb, wiki, gsm, url } = {}, _sender, reply) => {
+chrome.runtime.onMessage.addListener(({ specs, rom: name, stb, wiki, chip, urls, gsm, url } = {}, _sender, reply) => {
   const job = DEVICE_URL.test(specs) ? cached(specs, () => getSpecs(specs))
     : typeof name === 'string' ? cached(`rom:${name}`, () => getRoms(name))
     : typeof stb === 'string' ? getStb(stb)
     : typeof wiki === 'string' ? cached(`wiki:${wiki}`, () => getWiki(wiki))
+    // Without urls this is only a cache lookup; the content script then sends candidates from a site: search.
+    : typeof chip === 'string' ? cached(`chip:${chip}`, async () => (Array.isArray(urls) ? getChip(chip, urls) : null))
     : typeof gsm === 'string' ? gsmLink(gsm, url)
     : null;
   if (!job) return;
@@ -245,6 +247,71 @@ async function getWiki(query) {
   if (!best) return null;
   const { label, title, rows } = best;
   return { label, title, url: `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replaceAll(' ', '_'))}`, rows: rows.slice(0, 15) };
+}
+
+// Chip makers' own spec pages. Candidate URLs come from a Google results page, so only these exact
+// shapes are fetched, rebuilt from the matched parts (no open proxy, no locale variants or fragments).
+const CHIP_SITES = [
+  { // Intel ARK: one th/td row per spec; the copy button carries clean key and value.
+    re: /^https:\/\/www\.intel\.com\/content\/www\/[a-z]{2}\/[a-z]{2}\/products\/sku\/(\d+)\/([a-z0-9-]+)[/.]/,
+    page: m => `https://www.intel.com/content/www/us/en/products/sku/${m[1]}/${m[2]}/specifications.html`,
+    parse: html => htmlSpecs(html, /data-copy-text="(?<v>[^"]*)"[^>]*aria-label="Copy (?<k>[^"]*)"/g),
+  },
+  {
+    re: /^https:\/\/www\.amd\.com\/[a-z]{2}(?:-[a-z]{2})?\/products\/((?:processors|graphics)\/[a-z0-9/-]+\.html)/,
+    page: m => `https://www.amd.com/en/products/${m[1]}`,
+    parse: html => htmlSpecs(html, /<dt>(?<k>[\s\S]*?)<\/dt>\s*<dd>(?<v>[\s\S]*?)<\/dd>/g),
+  },
+  {
+    re: /^https:\/\/www\.mediatek\.com\/(?:[a-z]{2}\/)?products\/([a-z0-9-]+\/mediatek-[a-z0-9-]+)/,
+    page: m => `https://www.mediatek.com/products/${m[1]}`,
+    parse: html => htmlSpecs(html, /<h3 class="sub_title">(?<k>[\s\S]*?)<\/h3>\s*<div class="prod_det">(?<v>[\s\S]*?)<\/div>/g),
+  },
+  { // Qualcomm renders client-side; the page model holds schema.org JSON-LD with the spec list.
+    re: /^https:\/\/www\.qualcomm\.com\/([a-z-]+\/products\/(?:[a-z0-9-]+\/)?snapdragon-[a-z0-9-]+)/,
+    page: m => `https://www.qualcomm.com/${m[1]}`,
+    data: page => `${page}.model.json`,
+    parse: qualcommSpecs,
+  },
+];
+
+// First candidate URL whose page names every number in the query ("i5 12400f" is not the 12400 page).
+// null = no candidate was a spec page (caller may try more URLs); false = a tried miss, which
+// cached() keeps so the search isn't repeated this session.
+async function getChip(query, urls) {
+  const q = tokens(query);
+  const tried = new Set();
+  for (const url of urls.slice(0, 10)) {
+    if (tried.size >= 3) break;
+    for (const site of CHIP_SITES) {
+      const m = String(url).match(site.re);
+      if (!m) continue;
+      const page = site.page(m);
+      if (tried.has(page)) break;
+      tried.add(page);
+      const specs = site.parse(await get(site.data?.(page) ?? page, 'text') ?? '');
+      if (specs.rows.length && labelScore(q, [], tokens(specs.name)) > 0) return { ...specs, url: page, rows: specs.rows.slice(0, 20) };
+      break;
+    }
+  }
+  return tried.size ? false : null;
+}
+
+// Name from <title> ("MediaTek Dimensity 9400 | Flagship 5G Chipset"), rows from regex groups k and v.
+function htmlSpecs(html, re) {
+  const name = clean(html.match(/<title>([^<]*)/)?.[1] ?? '').split(/ [|-] /)[0];
+  const rows = [...html.matchAll(re)].map(({ groups: { k, v } }) => [wikiText(k), wikiText(v)]);
+  return { name, rows: rows.filter(([k, v]) => k && v) };
+}
+
+function qualcommSpecs(text) {
+  try {
+    const ld = JSON.parse(JSON.parse(text).geoArtifactsData.schemaJson);
+    const rows = ld.hasPart.flatMap(part => part.additionalProperty ?? []).map(p => [String(p.name), String(p.value)]);
+    return { name: String(ld.about?.name ?? ''), rows };
+  } catch {
+    return { name: '', rows: [] }; // page model changed or missing
+  }
 }
 
 const NA = /^[—–-]?\s*n\/?a$/i; // "—N/a" cells (Wikipedia's {{N/a}})

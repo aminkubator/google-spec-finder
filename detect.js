@@ -113,7 +113,7 @@ const BRANDS = [
   [/\bsonoff\b/, 'sonoff.tech'],
   [/\b(nvidia|rtx|gtx|geforce)\b/, 'nvidia.com'],
   [/\b(amd|ryzen|radeon|athlon|epyc|threadripper)\b/, 'amd.com'],
-  [/\b(intel|nuc|core ?ultra|core ?i[3579]|celeron|pentium|xeon)\b/, 'intel.com'],
+  [/\b(intel|nuc|core ?ultra|core ?i[3579]|i[3579][ -]\d{4,5}\w*|celeron|pentium|xeon)\b/, 'intel.com'],
   [/\b(qualcomm|snapdragon)\b/, 'qualcomm.com'],
   [/\b(mediatek|dimensity|helio)\b/, 'mediatek.com'],
 ];
