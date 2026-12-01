@@ -59,6 +59,7 @@ async function main() {
 
   const { id } = hit.category;
   if (id === 'stb') return showStb(box, hit.name);
+  if (id === 'pc' && CHIP_DOMAINS.includes(hit.official)) return showChip(box, hit.name, hit.official);
   if (id !== 'phone' && id !== 'wearable') return showWiki(box, hit.name);
   const status = el('p', 'Memuat spek dari GSMArena…');
   box.append(status);
@@ -93,6 +94,34 @@ async function showRoms(box, { name, android, note }) {
 
   const rows = info.roms.map(r => [r.url ? el('a', r.name, { href: r.url }) : r.name, `${r.version} · oleh ${r.by}`]);
   status.replaceWith(el('p', `Codename: ${info.codename}`), table(rows), xda);
+}
+
+// Chip makers whose spec pages background.js can read (keep in sync with its CHIP_SITES and the
+// manifest's host_permissions); others go straight to Wikipedia.
+const CHIP_DOMAINS = ['intel.com', 'amd.com', 'mediatek.com', 'qualcomm.com'];
+
+async function showChip(box, name, domain) {
+  const status = el('p', `Memuat spek resmi dari ${domain}…`);
+  box.append(status);
+  // Cache first, then maker links Google already shows, then one site: search. null = keep looking, false = miss.
+  const ask = urls => chrome.runtime.sendMessage({ chip: name, urls });
+  const chip = await ask() ?? await ask(shownLinks(domain)) ?? await ask(await siteLinks(domain, name).catch(() => []));
+  if (!chip) {
+    status.remove();
+    return showWiki(box, name);
+  }
+  status.replaceWith(el('a', `${chip.name} — spek resmi di ${domain}`, { href: chip.url }), table(chip.rows));
+}
+
+function shownLinks(domain) {
+  return [...document.querySelectorAll(`#search a[href^="https://www.${domain}/"]`)].map(a => a.href);
+}
+
+// Result URLs of a same-origin site: search, in Google's order; background.js picks the valid ones.
+async function siteLinks(domain, name) {
+  const res = await fetch(siteSearch(domain, name));
+  const re = new RegExp(`https://www\\.${domain.replace('.', '\\.')}/[^"'&<>\\s#%]+`, 'g');
+  return res.ok ? [...new Set((await res.text()).match(re))] : [];
 }
 
 async function showWiki(box, name) {

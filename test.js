@@ -57,6 +57,20 @@ wikiSearch('canon 450d', 'Canon EOS 450D');
 wikiPage('Canon EOS 450D', '<table class="infobox"><tr><th>Sensor</th><td>APS-C</td></tr></table>');
 wikiSearch('sony a6400', 'Sony α6400');
 wikiPage('Sony α6400', '<table class="infobox"><tr><th>Sensor</th><td>APS-C</td></tr></table>');
+// Chip makers: snippets of the real spec pages.
+const INTEL = 'https://www.intel.com/content/www/us/en/products/sku/134586/intel-core-i512400-processor-18m-cache-up-to-4-40-ghz/specifications.html';
+NET[INTEL] = `<title>Intel® Core™ i5-12400 Processor (18M Cache, up to 4.40 GHz) - Product Specifications | Intel</title>
+<tr><th scope="row" class="key"><div class="row-key">Total Cores</div></th><td class="value"><div class="row-value">6
+<button class="copy-icon" type="button" data-success-message="Copied" data-copy-text="6" tabindex="-1" aria-label="Copy Total Cores"></button></div></td></tr>
+<button class="copy-icon" type="button" data-copy-text="DDR4 &amp; DDR5" tabindex="-1" aria-label="Copy Memory Types"></button>`;
+NET['https://www.amd.com/en/products/processors/desktops/ryzen/5000-series/amd-ryzen-5-5600x.html'] =
+  '<title>AMD Ryzen™ 5 5600X Desktop Processors</title><div> <dt> # of CPU Cores </dt> <dd> 6 </dd> </div><dt>Empty</dt><dd> </dd>';
+NET['https://www.mediatek.com/products/smartphones/mediatek-dimensity-9400'] = `<title>MediaTek Dimensity 9400 | Flagship 5G Chipset | Smartphones</title>
+<div class="prod_det_item"> <h3 class="sub_title"> Processor </h3> <div class="prod_det"> <ul> <li>1x Arm Cortex-X925</li> <li>3x Arm Cortex-X4</li> </ul> </div>`;
+NET['https://www.qualcomm.com/laptops/products/snapdragon-x-elite.model.json'] = JSON.stringify({ geoArtifactsData: { schemaJson: JSON.stringify({
+  about: { name: 'Snapdragon X Elite' },
+  hasPart: [{ name: 'Features' }, { name: 'Specifications', additionalProperty: [{ '@type': 'PropertyValue', name: 'CPU number of cores', value: 12 }] }],
+}) } });
 const store = {};
 const load = (file, extra) => {
   const ctx = vm.createContext({
@@ -77,7 +91,7 @@ const load = (file, extra) => {
   return ctx;
 };
 const { detect } = load('detect.js', ';globalThis.detect = detect;');
-const { parseSpecs, getRoms, androidNote, getStb, rom, gsmLink, getWiki } = load('background.js', ';Object.assign(globalThis, { parseSpecs, getRoms, androidNote, getStb, rom, gsmLink, getWiki });');
+const { parseSpecs, getRoms, androidNote, getStb, rom, gsmLink, getWiki, getChip } = load('background.js', ';Object.assign(globalThis, { parseSpecs, getRoms, androidNote, getStb, rom, gsmLink, getWiki, getChip });');
 const plain = v => JSON.parse(JSON.stringify(v)); // values from another vm realm
 
 let r = detect('harga hp Samsung Galaxy A54 bekas');
@@ -114,6 +128,8 @@ for (const [q, id] of [
 assert.strictEqual(detect('elitedesk 800 g3').official, 'hp.com');
 assert.strictEqual(detect('hp pro tower 400 g9').official, 'hp.com');
 assert.strictEqual(detect('acer veriton x2690g').official, 'acer.com');
+assert.strictEqual(detect('i5-12400 bekas').official, 'intel.com');
+assert.strictEqual(detect('ryzen 5 5600x').official, 'amd.com');
 assert.notStrictEqual(cat('xiaomi tower fan'), 'desktop');
 assert.strictEqual(cat('how to watch movies'), undefined);
 
@@ -219,5 +235,27 @@ assert.strictEqual(parseSpecs('<h1 data-spec="modelname">X</h1>').android, false
   // Spelling variants: "450 d" is written "450D", "a6400" is "α6400".
   assert.strictEqual((await getWiki('kamera canon 450 d')).title, 'Canon EOS 450D');
   assert.strictEqual((await getWiki('sony a6400 kamera')).title, 'Sony α6400');
+  // Chip makers: Google result URLs are normalized (locale, fragment) and checked against the query.
+  const chip = async (q, ...urls) => plain(await getChip(q, urls));
+  assert.deepStrictEqual(await chip('intel core i5 12400', 'https://evil.io/x',
+    'https://www.intel.com/content/www/id/id/products/sku/134586/intel-core-i512400-processor-18m-cache-up-to-4-40-ghz/specifications.html'), {
+    name: 'Intel® Core™ i5-12400 Processor (18M Cache, up to 4.40 GHz)', url: INTEL,
+    rows: [['Total Cores', '6'], ['Memory Types', 'DDR4 & DDR5']],
+  });
+  assert.strictEqual(await chip('i5 12400f', INTEL), false); // page is the 12400, not the 12400F (false = cached miss)
+  assert.deepStrictEqual(await chip('ryzen 5 5600x',
+    'https://www.amd.com/de/products/processors/desktops/ryzen/5000-series/amd-ryzen-5-5600x.html#:~:text=x'),
+  { name: 'AMD Ryzen™ 5 5600X Desktop Processors', rows: [['# of CPU Cores', '6']],
+    url: 'https://www.amd.com/en/products/processors/desktops/ryzen/5000-series/amd-ryzen-5-5600x.html' });
+  assert.deepStrictEqual((await chip('dimensity 9400', 'https://www.mediatek.com/products/smartphones/mediatek-dimensity-9400')).rows,
+    [['Processor', '1x Arm Cortex-X925, 3x Arm Cortex-X4']]);
+  assert.deepStrictEqual(await chip('snapdragon x elite', 'https://www.qualcomm.com/laptops/products/snapdragon-x-elite'), {
+    name: 'Snapdragon X Elite', rows: [['CPU number of cores', '12']], url: 'https://www.qualcomm.com/laptops/products/snapdragon-x-elite',
+  });
+  // Security: only exact spec-page shapes are fetched; lookalike hosts, other paths and traversal are ignored.
+  for (const bad of ['https://www.intel.com.evil.io/content/www/us/en/products/sku/1/x/', 'http://www.amd.com/en/products/processors/a.html',
+    'https://www.amd.com/en/support/downloads/drivers.html/graphics/x.html', 'https://www.mediatek.com/products/../../evil/mediatek-x',
+    'https://www.qualcomm.com/smartphones/products/8-series', 'javascript:alert(1)'])
+    assert.strictEqual(await chip('x 1', bad), null, bad); // null: nothing tried, so the caller searches on
   console.log('ok');
 })();
