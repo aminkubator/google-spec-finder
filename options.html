@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="id">
+<meta charset="utf-8">
+<title>Spec Finder — AI</title>
+<style>
+  body { font: 14px/1.4 Arial, sans-serif; margin: 16px; min-width: 360px; }
+  label { display: block; margin: 0 0 12px; }
+  input { display: block; width: 100%; box-sizing: border-box; padding: 6px; margin-top: 4px; }
+  p { color: #5f6368; }
+</style>
+<p>Opsional: AI menebak jenis produk saat kata kunci tidak dikenali (mis. "Samsung A21s 32gb" → HP).
+Endpoint harus kompatibel OpenAI (contoh 9router: <code>http://localhost:20128/v1</code>).
+Query pencarian yang tidak dikenali akan dikirim ke endpoint ini.</p>
+<form>
+  <label>Base URL <input name="aiUrl" type="url" placeholder="https://…/v1"></label>
+  <label>Model <input name="aiModel" placeholder="nama model"></label>
+  <label>API key <input name="aiKey" type="password" autocomplete="off"></label>
+  <button>Simpan</button> <button type="button" id="clear">Matikan AI</button>
+  <p id="status" role="status"></p>
+</form>
+<script src="options.js"></script>
+</html>

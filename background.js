@@ -7,6 +7,7 @@ const LABELS = {
   displaysize: 'Ukuran layar',
   displayresolution: 'Resolusi',
   os: 'OS',
+  updates: 'Update OS',
   chipset: 'Chipset',
   cpu: 'CPU',
   gpu: 'GPU',
@@ -30,8 +31,9 @@ const OTA_ROMS = [
   ['Evolution X', `${RAW}/Evolution-X/OTA/HEAD/builds/`],
 ];
 
-chrome.runtime.onMessage.addListener(({ specs, rom: name, stb, wiki, chip, urls, gsm, url } = {}, _sender, reply) => {
-  const job = DEVICE_URL.test(specs) ? cached(specs, () => getSpecs(specs))
+chrome.runtime.onMessage.addListener(({ specs, rom: name, stb, wiki, chip, urls, gsm, url, ai, kinds } = {}, _sender, reply) => {
+  const job = typeof ai === 'string' && typeof kinds === 'string' ? classify(ai, kinds)
+    : DEVICE_URL.test(specs) ? cached(specs, () => getSpecs(specs))
     : typeof name === 'string' ? cached(`rom:${name}`, () => getRoms(name))
     : typeof stb === 'string' ? getStb(stb)
     : typeof wiki === 'string' ? cached(`wiki:${wiki}`, () => getWiki(wiki))
@@ -58,6 +60,41 @@ async function gsmLink(name, url) {
   const key = `gsm:${name}`;
   if (DEVICE_URL.test(url)) await chrome.storage.session.set({ [key]: url });
   return (await chrome.storage.session.get(key))[key] ?? null;
+}
+
+// AI fallback for queries detect.js can't place ("samsung a21s 32gb", "honda beat 2020").
+// Any OpenAI-compatible endpoint the user set in options.html; off until configured.
+// kinds: detect.js's category ids with hints, sent by content.js so the list lives in one place.
+const aiPrompt = kinds => `Classify a Google search query (often Indonesian) for a product spec lookup.
+Reply with JSON only: {"category": string|null, "name": string, "brand": string|null}.
+category is one of: ${kinds}; null when the query is not about one specific product model.
+name is the full product name with brand and series, without price, shopping, condition or storage words (e.g. "Samsung Galaxy A21s").
+brand is the maker's official site domain (e.g. "samsung.com"), or null.`;
+const DOMAIN = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
+
+async function classify(query, kinds) {
+  const { aiUrl, aiModel, aiKey } = await chrome.storage.local.get(['aiUrl', 'aiModel', 'aiKey']);
+  if (!aiUrl || !aiModel) return null;
+  // Endpoint and model in the key, so changing either in options stops old answers matching.
+  return cached(`ai:${aiModel}@${aiUrl}:${query}`, async () => aiResult((await get(`${aiUrl}/chat/completions`, 'json', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(aiKey && { Authorization: `Bearer ${aiKey}` }) },
+    body: JSON.stringify({ model: aiModel, stream: false, temperature: 0, messages: [{ role: 'system', content: aiPrompt(kinds) }, { role: 'user', content: query }] }),
+    signal: AbortSignal.timeout(15000),
+  }))?.choices?.[0]?.message?.content));
+}
+
+// The model's reply is untrusted: keep only a known-shaped category, a short plain name and a bare domain.
+// false (not null) so a "not a product" answer is cached too.
+function aiResult(content) {
+  if (content == null) return null; // request failed: retry next search
+  let out;
+  // First flat {...}: models wrap it in ``` fences and add prose after it.
+  try { out = JSON.parse(String(content).match(/\{[^{}]*\}/)?.[0]); } catch { return false; }
+  const name = typeof out?.name === 'string' && out.name.replace(/[^\p{L}\p{N} +.\-()/]/gu, '').trim().slice(0, 80);
+  if (typeof out.category !== 'string' || !name) return false; // fromAi() keeps only known categories
+  const brand = typeof out.brand === 'string' && out.brand.toLowerCase().replace(/^www\./, '');
+  return { category: out.category, name, brand: DOMAIN.test(brand) ? brand : null };
 }
 
 // Memory layer over cached() for indexes read on every lookup, kept while the worker lives.
@@ -413,11 +450,31 @@ function androidNote(name, os) {
 function parseSpecs(html) {
   const found = {};
   for (const [, , key, raw] of html.matchAll(/<(\w+)[^>]*\sdata-spec="([\w-]+)"[^>]*>([\s\S]*?)<\/\1>/g)) {
-    if (key === 'modelname' || key in LABELS) found[key] ??= clean(raw);
+    if (key === 'modelname' || key === 'year' || key in LABELS) found[key] ??= clean(raw);
   }
+  // Rilis = first release date. It is in status ("Available. Released 2023, March 24") or, once
+  // status is a bare "Discontinued", in year ("2020, May 11. Released 2020, May 22"; announce date if no release).
+  const released = `${found.status}. ${found.year}`.match(/Released (\d{4}[^.]*)/)?.[1];
+  if (released || /^\D+$/.test(found.status ?? '1')) found.status = released ?? found.year?.split('.')[0];
+  found.updates = osUpdates(found.os ?? '');
   const rows = Object.keys(LABELS).filter(k => found[k]).map(k => [LABELS[k], found[k]]);
   const os = found.os ?? '';
   return { name: found.modelname, android: /android/i.test(os), note: androidNote(found.modelname ?? '', os), rows };
+}
+
+// "Android 13, upgradable to Android 17, One UI 9, up to 4 major OS updates"
+//   -> "4× update besar (Android 13 → 17); dijanjikan hingga 4×"
+function osUpdates(os) {
+  const from = os.match(/^(Android|iOS|iPadOS) (\d+)/);
+  const to = from && os.match(new RegExp(`(upgradable|planned upgrade) to ${from[1]} (\\d+)`));
+  const promised = os.match(/up to (\d+) major OS updates?/)?.[1];
+  // Apple went from 18 straight to 26 in 2025 (renamed after the year), so 26 is one update after 18.
+  const major = v => (from[1] !== 'Android' && v >= 26 ? v - 7 : +v);
+  const parts = [
+    to && `${major(to[2]) - major(from[2])}× update besar (${from[1]} ${from[2]} → ${to[2]}${to[1] === 'planned upgrade' ? ', direncanakan' : ''})`,
+    promised && `dijanjikan hingga ${promised}×`,
+  ].filter(Boolean);
+  return parts.join('; ') || undefined;
 }
 
 function clean(raw) {

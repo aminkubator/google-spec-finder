@@ -4,11 +4,13 @@
 const CATEGORIES = [
   {
     id: 'stb',
+    hint: 'TV box',
     re: /\b(stb|set ?top ?box|tv ?box|android ?box|hg680\w*|b860\w*|x96\w*|h96\w*|tx[0-9]\w*|tanix|mxq\w*|mecool|a95x\w*|t95\w*|hk1|vontar|fiberhome)\b/,
     sources: [['ophub', 'github.com/ophub'], ['Armbian Forum', 'forum.armbian.com'], ['CoreELEC', 'discourse.coreelec.org']],
   },
   {
     id: 'board',
+    hint: 'dev board like Raspberry Pi',
     re: /\b(raspberry ?pi|rpi\d*|orange ?pi|banana ?pi|rock ?pi|radxa|jetson|arduino|esp32\w*|esp8266|nodemcu|wemos|stm32\w*)\b/,
     sources: [['HackerBoards', 'hackerboards.com'], ['Arduino Docs', 'docs.arduino.cc'], ['Espressif', 'espressif.com']],
   },
@@ -63,7 +65,14 @@ const CATEGORIES = [
     sources: [['OpenWrt', 'openwrt.org'], ['WikiDevi', 'wikidevi.wi-cat.ru']],
   },
   {
+    id: 'vehicle',
+    hint: 'car or motorbike',
+    re: /\b(motor|mobil|sepeda motor|skuter|scooter)\b/,
+    sources: [['Oto.com', 'oto.com'], ['Carmudi', 'carmudi.co.id']],
+  },
+  {
     id: 'phone',
+    hint: 'phone or tablet',
     re: /\b(hp|handphone|smartphone|ponsel|tablet|tab|ipad|iphone|galaxy|redmi|poco|xiaomi|oppo|vivo|realme|infinix|tecno|itel|pixel|oneplus|huawei|honor|nokia|motorola|moto|blackberry|lumia|symbian|windows phone)\b/,
     sources: [['GSMArena', 'gsmarena.com'], ['PhoneArena', 'phonearena.com']],
   },
@@ -74,6 +83,7 @@ const CATEGORIES = [
   },
   {
     id: 'pc',
+    hint: 'PC part or chip: CPU, GPU, SoC, SSD, RAM, monitor',
     re: /\b(cpu|processor|prosesor|gpu|vga|rtx ?\d*|gtx ?\d*|rx ?\d{3,4}|radeon|geforce|ryzen|i[3579]-?\d*|intel|amd|core ?ultra|celeron|pentium|athlon|xeon|epyc|threadripper|apple ?m\d|snapdragon|dimensity|helio|exynos|kirin|unisoc|tensor ?g\d|ssd|nvme|hdd|motherboard|mobo|ddr[345]|psu|monitor)\b/,
     sources: [['TechPowerUp', 'techpowerup.com'], ['Tom\'s Hardware', 'tomshardware.com']],
   },
@@ -127,6 +137,16 @@ function detect(query) {
   if (!category) return null;
   const name = q.replace(NOISE, ' ').replace(/\s+/g, ' ').trim();
   if (!name) return null;
-  const brand = BRANDS.find(([re]) => re.test(q));
-  return { category, name, official: brand && brand[1] };
+  return { category, name, official: brandOf(q) };
 }
+
+// classify()'s answer (background.js) in detect()'s shape; categories outside CATEGORIES are dropped.
+function fromAi(ai) {
+  const category = ai && CATEGORIES.find(c => c.id === ai.category);
+  if (!category) return null;
+  return { category, name: ai.name, official: brandOf(ai.name.toLowerCase()) ?? ai.brand };
+}
+
+const brandOf = q => BRANDS.find(([re]) => re.test(q))?.[1];
+// Category list for the AI prompt.
+const KINDS = CATEGORIES.map(c => (c.hint ? `${c.id} (${c.hint})` : c.id)).join(', ');

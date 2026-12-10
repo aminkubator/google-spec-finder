@@ -44,9 +44,10 @@ async function findGsmUrl(name) {
 
 async function main() {
   const query = new URLSearchParams(location.search).get('q');
-  const hit = query && detect(query);
   const anchor = document.getElementById('rhs') || document.getElementById('search');
-  if (!hit || !anchor) return;
+  if (!query || !anchor) return;
+  const hit = detect(query) ?? await askAi(query);
+  if (!hit) return;
 
   const host = el('div');
   const box = el('div', '', { className: 'box' });
@@ -69,6 +70,12 @@ async function main() {
 
   status.replaceWith(el('a', `${specs.name} — spek lengkap di GSMArena`, { href: url }), table(specs.rows));
   if (id === 'phone') await showRoms(box, specs);
+}
+
+// Only when the word lists miss, AI is set up, and the query is short enough to be a product name.
+async function askAi(query) {
+  if (query.split(/\s+/).length > 8 || !(await chrome.storage.local.get('aiUrl')).aiUrl) return null;
+  return fromAi(await chrome.runtime.sendMessage({ ai: query, kinds: KINDS }));
 }
 
 function table(rows) {

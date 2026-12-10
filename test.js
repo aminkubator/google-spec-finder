@@ -72,15 +72,18 @@ NET['https://www.qualcomm.com/laptops/products/snapdragon-x-elite.model.json'] =
   hasPart: [{ name: 'Features' }, { name: 'Specifications', additionalProperty: [{ '@type': 'PropertyValue', name: 'CPU number of cores', value: 12 }] }],
 }) } });
 const store = {};
+const AI_CONFIG = { aiUrl: 'https://ai.test/v1', aiModel: 'm', aiKey: 'k' };
+const aiReply = content => (NET['https://ai.test/v1/chat/completions'] = { choices: [{ message: { content } }] });
 const load = (file, extra) => {
   const ctx = vm.createContext({
     chrome: {
       runtime: { onMessage: { addListener() {} } },
-      storage: { session: {
+      storage: { local: { get: async () => AI_CONFIG }, session: {
         get: async k => (k in store ? { [k]: store[k] } : {}),
         set: async o => Object.assign(store, o),
       } },
     },
+    AbortSignal,
     fetch: async url => ({
       ok: url in NET,
       json: async () => NET[url],
@@ -90,8 +93,8 @@ const load = (file, extra) => {
   vm.runInContext(fs.readFileSync(`${__dirname}/${file}`, 'utf8') + extra, ctx);
   return ctx;
 };
-const { detect } = load('detect.js', ';globalThis.detect = detect;');
-const { parseSpecs, getRoms, androidNote, getStb, rom, gsmLink, getWiki, getChip } = load('background.js', ';Object.assign(globalThis, { parseSpecs, getRoms, androidNote, getStb, rom, gsmLink, getWiki, getChip });');
+const { detect, fromAi, KINDS } = load('detect.js', ';Object.assign(globalThis, { detect, fromAi, KINDS });');
+const { parseSpecs, getRoms, androidNote, getStb, rom, gsmLink, getWiki, getChip, classify, aiResult } = load('background.js', ';Object.assign(globalThis, { parseSpecs, getRoms, androidNote, getStb, rom, gsmLink, getWiki, getChip, classify, aiResult });');
 const plain = v => JSON.parse(JSON.stringify(v)); // values from another vm realm
 
 let r = detect('harga hp Samsung Galaxy A54 bekas');
@@ -123,7 +126,7 @@ for (const [q, id] of [
   ['hp pro tower 400 g9', 'desktop'], ['hp elite mini 800 g9', 'desktop'], ['hp z2 g9', 'desktop'],
   ['acer veriton x2690g', 'desktop'], ['asus expertcenter d500', 'desktop'], ['lenovo thinkstation p360', 'desktop'],
   ['lenovo ideacentre 3', 'desktop'], ['dell vostro 3020 sff', 'desktop'], ['dell precision 3660 tower', 'desktop'],
-  ['iphone 13 pro mini', 'phone'],
+  ['iphone 13 pro mini', 'phone'], ['motor honda beat 2020', 'vehicle'], ['hp motorola edge 50', 'phone'],
 ]) assert.strictEqual(cat(q), id, q);
 assert.strictEqual(detect('elitedesk 800 g3').official, 'hp.com');
 assert.strictEqual(detect('hp pro tower 400 g9').official, 'hp.com');
@@ -153,6 +156,8 @@ assert.strictEqual(note('Nokia 8110 4G', 'KaiOS'), 'OS ini bukan Android dan bel
 const specs = parseSpecs(`
   <h1 class="t" data-spec="modelname">Samsung Galaxy A54</h1>
   <span data-spec="released-hl">Released 2023</span>
+  <td class="nfo" data-spec="year">2023, March 15</td>
+  <td class="nfo" data-spec="status">Available. Released 2023, March 24</td>
   <td class="nfo" data-spec="displaysize">6.4 inches, 100.5 cm<sup>2</sup></td>
   <td class="nfo" data-spec="os">Android 13, One UI</td>
   <td class="nfo" data-spec="chipset">Exynos 1380 (5 nm)</td>
@@ -164,6 +169,7 @@ assert.deepStrictEqual(plain(specs), {
   android: true,
   note: null,
   rows: [
+    ['Rilis', '2023, March 24'],
     ['Ukuran layar', '6.4 inches, 100.5 cm2'],
     ['OS', 'Android 13, One UI'],
     ['Chipset', 'Exynos 1380 (5 nm)'],
@@ -172,6 +178,18 @@ assert.deepStrictEqual(plain(specs), {
   ],
 });
 assert.strictEqual(parseSpecs('<h1 data-spec="modelname">X</h1>').android, false);
+const updates = os => plain(parseSpecs(`<td data-spec="os">${os}</td>`).rows).find(([k]) => k === 'Update OS')?.[1];
+assert.strictEqual(updates('Android 9.0 (Pie), planned upgrade to Android 10, MIUI 12'), '1× update besar (Android 9 → 10, direncanakan)');
+assert.strictEqual(updates('Android 13, upgradable to Android 17, One UI 9, up to 4 major OS updates'), '4× update besar (Android 13 → 17); dijanjikan hingga 4×');
+assert.strictEqual(updates('Android 14, upgradable to Android 17, up to 7 major OS updates'), '3× update besar (Android 14 → 17); dijanjikan hingga 7×');
+assert.strictEqual(updates('iOS 13, upgradable to iOS 27.2'), '7× update besar (iOS 13 → 27)'); // 14..18, 26, 27
+assert.strictEqual(updates('Android 15, One UI 7'), undefined);
+assert.strictEqual(updates('Proprietary OS'), undefined);
+const rilis = html => plain(parseSpecs(html).rows).find(([k]) => k === 'Rilis')?.[1];
+assert.strictEqual(rilis('<td data-spec="year">2020, May 11. Released 2020, May 22</td><td data-spec="status">Discontinued</td>'), '2020, May 22');
+assert.strictEqual(rilis('<td data-spec="year">2010, February</td><td data-spec="status">Cancelled</td>'), '2010, February');
+assert.strictEqual(rilis('<td data-spec="status">Coming soon. Exp. release 2027, January</td>'), 'Coming soon. Exp. release 2027, January');
+assert.strictEqual(rilis('<td data-spec="status">Discontinued</td>'), undefined); // no date at all: row hidden
 
 (async () => {
   // GSMArena name with brand prefix matches a LineageOS name split on "/".
@@ -257,5 +275,29 @@ assert.strictEqual(parseSpecs('<h1 data-spec="modelname">X</h1>').android, false
     'https://www.amd.com/en/support/downloads/drivers.html/graphics/x.html', 'https://www.mediatek.com/products/../../evil/mediatek-x',
     'https://www.qualcomm.com/smartphones/products/8-series', 'javascript:alert(1)'])
     assert.strictEqual(await chip('x 1', bad), null, bad); // null: nothing tried, so the caller searches on
+  // AI fallback: the reply is untrusted; unknown categories, markup and fake domains are dropped.
+  aiReply('```json\n{"category":"phone","name":"Samsung Galaxy A21s","brand":"www.samsung.com"}\n```\nnote {x}');
+  assert.match(KINDS, /phone \(phone or tablet\), camera, pc \(/);
+  const ai = await classify('samsung a21s 32gb', KINDS);
+  assert.deepStrictEqual(plain(ai), { category: 'phone', name: 'Samsung Galaxy A21s', brand: 'samsung.com' });
+  assert.deepStrictEqual([fromAi(ai).category.id, fromAi(ai).official], ['phone', 'samsung.com']);
+  delete NET['https://ai.test/v1/chat/completions'];
+  assert.strictEqual(await classify('endpoint down', KINDS), null); // failures aren't cached as answers
+  assert.deepStrictEqual(plain(aiResult('{"category":"vehicle","name":"<img onerror=x> Honda Beat","brand":"evil.io/x"}')),
+    { category: 'vehicle', name: 'img onerrorx Honda Beat', brand: null });
+  assert.strictEqual(aiResult('{"category":null,"name":"resep"}'), false);
+  assert.strictEqual(aiResult('not json'), false);
+  assert.strictEqual(fromAi(aiResult('{"category":"../x","name":"a"}')), null);
+  assert.strictEqual(fromAi({ category: 'spaceship', name: 'x', brand: null }), null);
+  assert.strictEqual(fromAi(false), null);
+  delete AI_CONFIG.aiUrl;
+  assert.strictEqual(await classify('samsung a21s', KINDS), null); // off until configured
+  // Options: only https, or plain http to this machine, with no credentials in the URL.
+  const opts = vm.createContext({ document: { querySelector: () => ({ addEventListener() {} }), getElementById: () => ({ addEventListener() {} }) },
+    chrome: { storage: { local: { get: async () => ({}) } } }, URL });
+  vm.runInContext(fs.readFileSync(`${__dirname}/options.js`, 'utf8') + ';globalThis.endpoint = endpoint;', opts);
+  for (const [u, ok] of [['https://api.x.com/v1', true], ['http://localhost:20128/v1', true], ['http://127.0.0.1:20128/v1', true],
+    ['http://api.x.com/v1', false], ['http://localhost.evil.io/v1', false], ['https://u:p@api.x.com/v1', false], ['javascript:alert(1)', false], ['x', false]])
+    assert.strictEqual(!!opts.endpoint(u), ok, u);
   console.log('ok');
 })();

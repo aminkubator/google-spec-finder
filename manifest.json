@@ -17,6 +17,8 @@
     "https://raw.githubusercontent.com/Evolution-X/OTA/*",
     "https://raw.githubusercontent.com/ophub/amlogic-s9xxx-armbian/*"
   ],
+  "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
+  "options_ui": { "page": "options.html" },
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     {
