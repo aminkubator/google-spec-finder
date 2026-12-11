@@ -44,14 +44,44 @@ async function findGsmUrl(name) {
 
 async function main() {
   const query = new URLSearchParams(location.search).get('q');
-  const anchor = document.getElementById('rhs') || document.getElementById('search');
-  if (!query || !anchor) return;
+  if (!query || !document.getElementById('search')) return;
   const hit = detect(query) ?? await askAi(query);
-  if (hit) await show(hit, anchor, query);
+  if (!hit) return;
+  let wait; // measuring the page takes ~15 ms, so only after resizing stops
+  addEventListener('resize', () => { clearTimeout(wait); wait = setTimeout(() => shown && place(shown), 200); });
+  await show(hit, query);
+}
+
+// Where the box goes: top of Google's right column (its ads move down); without one, into the empty
+// space right of the results on wide screens; otherwise above the results.
+let shown;
+function place(host) {
+  shown = host;
+  const rhs = document.getElementById('rhs');
+  const rcnt = document.getElementById('rcnt');
+  const left = rcnt && contentRight(rcnt) + 32;
+  const room = left && innerWidth - left - 24;
+  if (!rhs && room >= 380) {
+    host.style.cssText = `position:absolute;left:${left + scrollX}px;top:${rcnt.getBoundingClientRect().top + scrollY}px;width:${Math.min(room, 560)}px`;
+    return document.body.append(host);
+  }
+  host.style.cssText = '';
+  rhs ? rhs.prepend(host) : document.getElementById('search').before(host);
+}
+
+// Right edge of what Google actually draws in #rcnt (it is a grid as wide as the page).
+function contentRight(rcnt) {
+  const full = rcnt.getBoundingClientRect().width - 1;
+  let right = 0;
+  for (const e of rcnt.querySelectorAll('*')) {
+    const r = e.getBoundingClientRect();
+    if (r.height && r.width && r.width < full) right = Math.max(right, r.right);
+  }
+  return right;
 }
 
 // query is given only on the first render, so a re-classified box is never re-classified again.
-async function show(hit, anchor, query) {
+async function show(hit, query) {
   const host = el('div');
   const box = el('div', '', { className: 'box' });
   const links = el('div');
@@ -59,8 +89,22 @@ async function show(hit, anchor, query) {
   box.append(el('h2', `${hit.category.label.split(' (')[0]} · ${hit.name}`), links);
   for (const [label, domain] of hit.category.sources) links.append(el('a', label, { href: siteSearch(domain, hit.name) }));
   if (hit.official) links.append(el('a', `Situs resmi (${hit.official})`, { href: siteSearch(hit.official, hit.name) }));
-  anchor.id === 'rhs' ? anchor.prepend(host) : anchor.before(host);
+  place(host);
+  if (await showDetails(box, hit, query, host) !== 'moved') await showUpgrade(box, hit);
+}
 
+// Spec sites rarely list free slots, so this always comes from the AI, after the main specs.
+async function showUpgrade(box, { name, category: { upgrade } }) {
+  if (!upgrade || !await aiOn()) return;
+  const status = el('p', 'Memuat info slot & upgrade…');
+  box.append(el('h2', 'Slot & upgrade'), status);
+  const rows = await chrome.runtime.sendMessage({ aispec: name, fields: upgrade.join(', ') });
+  if (!rows) return void (status.textContent = 'Info slot tidak ditemukan.');
+  status.replaceWith(el('p', 'Ringkasan AI, bisa keliru. Cek manual servis sebelum membeli part.'), table(rows));
+}
+
+// Returns 'moved' when the query turned out to be another category and was shown in a new box.
+async function showDetails(box, hit, query, host) {
   const { id, fields } = hit.category;
   if (id === 'stb') return showStb(box, hit.name);
   if (id === 'pc' && CHIP_DOMAINS.includes(hit.official)) return showChip(box, hit.name, hit.official, fields);
@@ -75,7 +119,8 @@ async function show(hit, anchor, query) {
     const other = query && await askAi(query);
     if (other && !['phone', 'tablet', 'wearable'].includes(other.category.id)) {
       host.remove();
-      return show(other, anchor);
+      await show(other);
+      return 'moved';
     }
     return showAi(status, hit.name, fields, 'Spek GSMArena tidak ditemukan. Coba tautan di atas.');
   }

@@ -2,7 +2,8 @@
 // device types before phone because "hp" also means handphone ("hp elitedesk", "hp laserjet") and phone
 // brands make other gear ("galaxy watch", "xiaomi cctv", "xiaomi monitor", "huawei modem", "xiaomi rice cooker",
 // "galaxy tab"); camera after phone ("hp kamera bagus").
-// label: shown in the box and given to the AI classifier; fields: the rows an AI summary fills, in order.
+// label: shown in the box and given to the AI classifier; fields: the rows an AI summary fills, in order;
+// upgrade: the rows of the AI "Slot & upgrade" section, shown even when a spec site had the model.
 const CATEGORIES = [
   {
     id: 'stb',
@@ -37,6 +38,7 @@ const CATEGORIES = [
     re: /\b(mini ?pc|desktop|pc rakitan|all ?in ?one|aio|u?sff|\d+ tower|elitedesk|prodesk|(pro|elite) ?(tower|sff|mini) \d{3}|z[1-8]( mini)? g\d+|optiplex|thinkcentre|thinkstation|ideacentre|veriton|expertcenter|nuc|imac|mac ?mini|mac ?studio|mac ?pro)\b/,
     sources: [['ServeTheHome', 'servethehome.com'], ['Notebookcheck', 'notebookcheck.net']],
     fields: ['Prosesor', 'Grafis', 'RAM', 'Penyimpanan', 'Port', 'Daya / PSU', 'Dimensi', 'OS', 'Rilis'], // AI summary template
+    upgrade: ['Slot RAM (terpakai / total)', 'RAM maksimal', 'RAM disolder?', 'Slot M.2 / NVMe', 'Bay SATA 2.5"', 'Slot lain (PCIe, Wi-Fi M.2)', 'Bisa upgrade?'],
   },
   {
     id: 'laptop',
@@ -44,6 +46,7 @@ const CATEGORIES = [
     re: /\b(laptop|notebook|macbook|matebook|magicbook|chromebook|ultrabook|thinkpad|ideapad|yoga|legion|loq|thinkbook|vivobook|zenbook|expertbook|rog|tuf|aspire|swift|nitro|predator|travelmate|pavilion|victus|omen|envy|spectre|elitebook|probook|zbook|dragonfly|latitude|inspiron|vostro|xps|precision|alienware|katana|surface|galaxy ?book|netbook|axioo|advan)\b/,
     sources: [['Notebookcheck', 'notebookcheck.net'], ['LaptopMedia', 'laptopmedia.com']],
     fields: ['Prosesor', 'Grafis', 'RAM', 'Penyimpanan', 'Layar', 'Port', 'Baterai', 'Berat', 'OS', 'Rilis'], // AI summary template
+    upgrade: ['Slot RAM (terpakai / total)', 'RAM maksimal', 'RAM disolder?', 'Slot M.2 / NVMe', 'Bay SATA 2.5"', 'Slot lain (PCIe, Wi-Fi M.2)', 'Bisa upgrade?'],
   },
   {
     id: 'tv',
@@ -128,6 +131,7 @@ const CATEGORIES = [
     re: /\b(tablet|tab|ipad|matepad|(xiaomi|redmi|honor|oppo|realme|lenovo|huawei|oneplus) pad\w*)\b/,
     sources: [['GSMArena', 'gsmarena.com'], ['Notebookcheck', 'notebookcheck.net']],
     fields: ['Rilis', 'Layar', 'Chipset', 'RAM / Memori', 'Kamera belakang', 'Baterai', 'Stylus', 'OS', 'Berat'], // AI summary template
+    upgrade: ['RAM disolder?', 'Slot microSD', 'Kapasitas microSD maks', 'Penyimpanan bisa diganti?', 'Bisa upgrade?'],
   },
   {
     id: 'phone',
