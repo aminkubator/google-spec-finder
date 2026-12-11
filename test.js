@@ -71,6 +71,10 @@ NET['https://www.qualcomm.com/laptops/products/snapdragon-x-elite.model.json'] =
   about: { name: 'Snapdragon X Elite' },
   hasPart: [{ name: 'Features' }, { name: 'Specifications', additionalProperty: [{ '@type': 'PropertyValue', name: 'CPU number of cores', value: 12 }] }],
 }) } });
+NET['https://www.notebookcheck.net/Asus-A455LF-WX039D.141234.0.html'] = `<div class="specs_whole "><div class="specs_header">Asus&nbsp;A455LF-WX039D</div>
+<div class="specs_element"><div class="specs">Processor</div><div class="specs_details"><a href="x">Intel Core i3-4030U</a> 2c/4t 1.9&nbsp;GHz, Haswell</div></div>
+<div class="specs_element"><div class="specs">Memory</div><div class="specs_details">4&nbsp;GB&nbsp; <div class="specs_indicator"><div class="specs_indicator_rest" style="height:75%"></div><div class="specs_indicator_color" style="height:25%"></div></div>, DDR3L</div></div>
+<div class="specs_element"><div class="specs">Links</div><div class="specs_details"><a href='http://www.asus.com/'>Asus homepage</a></div></div></div>`;
 const store = {};
 const AI_CONFIG = { aiUrl: 'https://ai.test/v1', aiModel: 'm', aiKey: 'k' };
 const aiReply = content => (NET['https://ai.test/v1/chat/completions'] = { choices: [{ message: { content } }] });
@@ -94,7 +98,7 @@ const load = (file, extra) => {
   return ctx;
 };
 const { detect, fromAi, KINDS } = load('detect.js', ';Object.assign(globalThis, { detect, fromAi, KINDS });');
-const { parseSpecs, getRoms, androidNote, getStb, rom, gsmLink, getWiki, getChip, classify, aiResult } = load('background.js', ';Object.assign(globalThis, { parseSpecs, getRoms, androidNote, getStb, rom, gsmLink, getWiki, getChip, classify, aiResult });');
+const { parseSpecs, getRoms, androidNote, getStb, rom, gsmLink, getWiki, getChip, classify, aiResult, specRows } = load('background.js', ';Object.assign(globalThis, { parseSpecs, getRoms, androidNote, getStb, rom, gsmLink, getWiki, getChip, classify, aiResult, specRows });');
 const plain = v => JSON.parse(JSON.stringify(v)); // values from another vm realm
 
 let r = detect('harga hp Samsung Galaxy A54 bekas');
@@ -105,6 +109,9 @@ assert.strictEqual(detect('laptop asus vivobook 14 second').category.id, 'laptop
 assert.strictEqual(detect('jual rtx 4060 murah').category.id, 'pc');
 assert.strictEqual(detect('hp ram 8gb murah').category.id, 'phone');
 assert.strictEqual(detect('resep nasi goreng'), null);
+assert.strictEqual(detect('harga mobil bekas'), null); // only type words: nothing to look up
+assert.strictEqual(detect('motor honda beat').name, 'honda beat');
+assert.strictEqual(detect('HT motorola 328 UHF').name, 'motorola 328 uhf');
 assert.strictEqual(detect('hp'), null);
 assert.strictEqual(detect('blackberry q10 bekas').category.id, 'phone');
 assert.strictEqual(detect('stb hg680p bekas').name, 'hg680p');
@@ -126,7 +133,9 @@ for (const [q, id] of [
   ['hp pro tower 400 g9', 'desktop'], ['hp elite mini 800 g9', 'desktop'], ['hp z2 g9', 'desktop'],
   ['acer veriton x2690g', 'desktop'], ['asus expertcenter d500', 'desktop'], ['lenovo thinkstation p360', 'desktop'],
   ['lenovo ideacentre 3', 'desktop'], ['dell vostro 3020 sff', 'desktop'], ['dell precision 3660 tower', 'desktop'],
-  ['iphone 13 pro mini', 'phone'], ['motor honda beat 2020', 'vehicle'], ['hp motorola edge 50', 'phone'],
+  ['iphone 13 pro mini', 'phone'], ['motor honda beat 2020', 'motorcycle'], ['mobil avanza 2015', 'car'], ['samsung galaxy tab s9', 'tablet'],
+  ['xiaomi pad 6', 'tablet'], ['xiaomi monitor a24i', 'monitor'], ['xiaomi rice cooker', 'appliance'], ['ht motorola 328 uhf', 'radio'], ['baofeng uv-5r', 'radio'],
+  ['motorola gp328 vhf', 'radio'], ['motorola edge 50 ultra', 'phone'], ['sharp kulkas 2 pintu', 'appliance'], ['hp motorola edge 50', 'phone'],
 ]) assert.strictEqual(cat(q), id, q);
 assert.strictEqual(detect('elitedesk 800 g3').official, 'hp.com');
 assert.strictEqual(detect('hp pro tower 400 g9').official, 'hp.com');
@@ -270,14 +279,22 @@ assert.strictEqual(rilis('<td data-spec="status">Discontinued</td>'), undefined)
   assert.deepStrictEqual(await chip('snapdragon x elite', 'https://www.qualcomm.com/laptops/products/snapdragon-x-elite'), {
     name: 'Snapdragon X Elite', rows: [['CPU number of cores', '12']], url: 'https://www.qualcomm.com/laptops/products/snapdragon-x-elite',
   });
+  // Notebookcheck: pages are per variant, so "a455l" matches "A455LF-WX039D"; chip pages stay exact (above).
+  const NBC = 'https://www.notebookcheck.net/Asus-A455LF-WX039D.141234.0.html';
+  assert.deepStrictEqual(await chip('asus a455l', `${NBC}#specs`), {
+    name: 'Asus A455LF-WX039D', url: NBC,
+    rows: [['Prosesor', 'Intel Core i3-4030U 2c/4t 1.9 GHz, Haswell'], ['RAM', '4 GB, DDR3L']],
+  });
+  assert.strictEqual(await chip('asus a456u', NBC), false);
   // Security: only exact spec-page shapes are fetched; lookalike hosts, other paths and traversal are ignored.
   for (const bad of ['https://www.intel.com.evil.io/content/www/us/en/products/sku/1/x/', 'http://www.amd.com/en/products/processors/a.html',
     'https://www.amd.com/en/support/downloads/drivers.html/graphics/x.html', 'https://www.mediatek.com/products/../../evil/mediatek-x',
-    'https://www.qualcomm.com/smartphones/products/8-series', 'javascript:alert(1)'])
+    'https://www.qualcomm.com/smartphones/products/8-series', 'javascript:alert(1)',
+    'https://www.notebookcheck.net.evil.io/A.1.0.html', 'https://www.notebookcheck.net/../x/A.1.0.html'])
     assert.strictEqual(await chip('x 1', bad), null, bad); // null: nothing tried, so the caller searches on
   // AI fallback: the reply is untrusted; unknown categories, markup and fake domains are dropped.
   aiReply('```json\n{"category":"phone","name":"Samsung Galaxy A21s","brand":"www.samsung.com"}\n```\nnote {x}');
-  assert.match(KINDS, /phone \(phone or tablet\), camera, pc \(/);
+  assert.match(KINDS, /motorcycle \(Motor\), car \(Mobil\), tablet \(Tablet\), phone \(HP \/ smartphone\)/);
   const ai = await classify('samsung a21s 32gb', KINDS);
   assert.deepStrictEqual(plain(ai), { category: 'phone', name: 'Samsung Galaxy A21s', brand: 'samsung.com' });
   assert.deepStrictEqual([fromAi(ai).category.id, fromAi(ai).official], ['phone', 'samsung.com']);
@@ -290,6 +307,13 @@ assert.strictEqual(rilis('<td data-spec="status">Discontinued</td>'), undefined)
   assert.strictEqual(fromAi(aiResult('{"category":"../x","name":"a"}')), null);
   assert.strictEqual(fromAi({ category: 'spaceship', name: 'x', brand: null }), null);
   assert.strictEqual(fromAi(false), null);
+  // AI spec rows: only short string pairs survive.
+  assert.deepStrictEqual(plain(specRows('```json\n{"rows": [["Prosesor", " Intel Core i3-4030U "], ["RAM", 4], ["x"], ["Layar", "14 inci"]]}\n```')),
+    [['Prosesor', 'Intel Core i3-4030U'], ['Layar', '14 inci']]);
+  assert.strictEqual(specRows('{"rows": []}'), false);
+  assert.strictEqual(specRows('{"rows": "x"}'), false);
+  assert.strictEqual(specRows(undefined), null); // request failed: not cached
+  assert.strictEqual(plain(specRows(JSON.stringify({ rows: [['a', 'b'.repeat(500)]] })))[0][1].length, 200);
   delete AI_CONFIG.aiUrl;
   assert.strictEqual(await classify('samsung a21s', KINDS), null); // off until configured
   // Options: only https, or plain http to this machine, with no credentials in the URL.

@@ -31,8 +31,9 @@ const OTA_ROMS = [
   ['Evolution X', `${RAW}/Evolution-X/OTA/HEAD/builds/`],
 ];
 
-chrome.runtime.onMessage.addListener(({ specs, rom: name, stb, wiki, chip, urls, gsm, url, ai, kinds } = {}, _sender, reply) => {
+chrome.runtime.onMessage.addListener(({ specs, rom: name, stb, wiki, chip, urls, gsm, url, ai, kinds, aispec, fields } = {}, _sender, reply) => {
   const job = typeof ai === 'string' && typeof kinds === 'string' ? classify(ai, kinds)
+    : typeof aispec === 'string' && typeof fields === 'string' && fields.length < 500 ? aiSpecs(aispec, fields)
     : DEVICE_URL.test(specs) ? cached(specs, () => getSpecs(specs))
     : typeof name === 'string' ? cached(`rom:${name}`, () => getRoms(name))
     : typeof stb === 'string' ? getStb(stb)
@@ -64,7 +65,7 @@ async function gsmLink(name, url) {
 
 // AI fallback for queries detect.js can't place ("samsung a21s 32gb", "honda beat 2020").
 // Any OpenAI-compatible endpoint the user set in options.html; off until configured.
-// kinds: detect.js's category ids with hints, sent by content.js so the list lives in one place.
+// kinds: detect.js's category ids with labels, sent by content.js so the list lives in one place.
 const aiPrompt = kinds => `Classify a Google search query (often Indonesian) for a product spec lookup.
 Reply with JSON only: {"category": string|null, "name": string, "brand": string|null}.
 category is one of: ${kinds}; null when the query is not about one specific product model.
@@ -72,16 +73,36 @@ name is the full product name with brand and series, without price, shopping, co
 brand is the maker's official site domain (e.g. "samsung.com"), or null.`;
 const DOMAIN = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 
-async function classify(query, kinds) {
+const classify = (query, kinds) => askModel('ai', aiPrompt(kinds), query, aiResult);
+
+// Last resort when no spec site has the model. The box labels these rows as AI-written.
+const SPECS_PROMPT = `List the specs of the product the user names, as JSON only: {"rows": [["label", "value"], ...]}.
+Use exactly the labels the user gives, in that order; skip a label you are not sure of. Values short, in Indonesian
+where natural, with units. If the model has variants, list the common options in one value.
+If you do not know this exact model, reply {"rows": []}.`;
+const aiSpecs = (name, fields) => askModel('aispec', SPECS_PROMPT, `Product: ${name}\nLabels: ${fields}`, specRows);
+
+// One chat call to the endpoint set in options.html, its reply checked by parse and cached;
+// endpoint and model are in the key, so changing either in options stops old answers matching.
+async function askModel(kind, system, user, parse) {
   const { aiUrl, aiModel, aiKey } = await chrome.storage.local.get(['aiUrl', 'aiModel', 'aiKey']);
   if (!aiUrl || !aiModel) return null;
-  // Endpoint and model in the key, so changing either in options stops old answers matching.
-  return cached(`ai:${aiModel}@${aiUrl}:${query}`, async () => aiResult((await get(`${aiUrl}/chat/completions`, 'json', {
+  return cached(`${kind}:${aiModel}@${aiUrl}:${user}`, async () => parse((await get(`${aiUrl}/chat/completions`, 'json', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(aiKey && { Authorization: `Bearer ${aiKey}` }) },
-    body: JSON.stringify({ model: aiModel, stream: false, temperature: 0, messages: [{ role: 'system', content: aiPrompt(kinds) }, { role: 'user', content: query }] }),
-    signal: AbortSignal.timeout(15000),
+    body: JSON.stringify({ model: aiModel, stream: false, temperature: 0, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
+    signal: AbortSignal.timeout(20000),
   }))?.choices?.[0]?.message?.content));
+}
+
+// Untrusted reply: only short [string, string] pairs; false (cached) when there are none.
+function specRows(content) {
+  if (content == null) return null;
+  let rows;
+  try { rows = JSON.parse(String(content).match(/\{[\s\S]*\}/)?.[0]).rows; } catch { return false; }
+  const ok = Array.isArray(rows) && rows.filter(r => Array.isArray(r) && r.length === 2 && r.every(c => typeof c === 'string' && c.trim()))
+    .slice(0, 15).map(r => r.map(c => c.trim().slice(0, 200)));
+  return ok?.length ? ok : false;
 }
 
 // The model's reply is untrusted: keep only a known-shaped category, a short plain name and a bare domain.
@@ -310,6 +331,13 @@ const CHIP_SITES = [
     data: page => `${page}.model.json`,
     parse: qualcommSpecs,
   },
+  { // Notebookcheck (laptops, desktops): model and review pages share one spec block. Its pages are
+    // per variant, so the query's "a455l" may match "A455LF-WX039D" (prefix).
+    re: /^https:\/\/www\.notebookcheck\.net\/([A-Za-z0-9-]+\.\d+\.0\.html)(?:[?#]|$)/,
+    page: m => `https://www.notebookcheck.net/${m[1]}`,
+    prefix: true,
+    parse: notebookcheckSpecs,
+  },
 ];
 
 // First candidate URL whose page names every number in the query ("i5 12400f" is not the 12400 page).
@@ -327,7 +355,9 @@ async function getChip(query, urls) {
       if (tried.has(page)) break;
       tried.add(page);
       const specs = site.parse(await get(site.data?.(page) ?? page, 'text') ?? '');
-      if (specs.rows.length && labelScore(q, [], tokens(specs.name)) > 0) return { ...specs, url: page, rows: specs.rows.slice(0, 20) };
+      const named = tokens(specs.name);
+      const has = site.prefix ? [...named, ...q.filter(t => named.some(n => n.startsWith(t)))] : named;
+      if (specs.rows.length && labelScore(q, [], has) > 0) return { ...specs, url: page, rows: specs.rows.slice(0, 20) };
       break;
     }
   }
@@ -340,6 +370,18 @@ function htmlSpecs(html, re) {
   const rows = [...html.matchAll(re)].map(({ groups: { k, v } }) => [wikiText(k), wikiText(v)]);
   return { name, rows: rows.filter(([k, v]) => k && v) };
 }
+
+function notebookcheckSpecs(html) {
+  const name = clean(html.match(/<div class="specs_header">([\s\S]*?)<\/div>/)?.[1] ?? '');
+  const { rows } = htmlSpecs(html.replace(/(?:\s|&nbsp;)*<div class="specs_indicator">(?:<div[^>]*><\/div>)*<\/div>/g, ''), // RAM bar graphic
+    /<div class="specs">(?<k>[^<]*)<\/div><div class="specs_details">(?<v>[\s\S]*?)<\/div><\/div>/g);
+  return { name, rows: rows.filter(([k]) => k !== 'Links').map(([k, v]) => [NBC_LABELS[k] ?? k, v]) };
+}
+const NBC_LABELS = {
+  Processor: 'Prosesor', 'Graphics adapter': 'Grafis', Memory: 'RAM', Display: 'Layar', Storage: 'Penyimpanan',
+  Connections: 'Port', Networking: 'Jaringan', 'Optical drive': 'Drive optik', Size: 'Dimensi', Battery: 'Baterai',
+  Weight: 'Berat', 'Operating System': 'OS', Camera: 'Kamera', Soundcard: 'Audio', 'Additional features': 'Fitur lain',
+};
 
 function qualcommSpecs(text) {
   try {

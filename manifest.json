@@ -11,6 +11,7 @@
     "https://www.amd.com/en/products/*",
     "https://www.mediatek.com/products/*",
     "https://www.qualcomm.com/*/products/*",
+    "https://www.notebookcheck.net/*",
     "https://download.lineageos.org/api/*",
     "https://raw.githubusercontent.com/LineageOS/lineage_wiki/*",
     "https://raw.githubusercontent.com/crdroidandroid/android_vendor_crDroidOTA/*",

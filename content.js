@@ -47,36 +47,50 @@ async function main() {
   const anchor = document.getElementById('rhs') || document.getElementById('search');
   if (!query || !anchor) return;
   const hit = detect(query) ?? await askAi(query);
-  if (!hit) return;
+  if (hit) await show(hit, anchor, query);
+}
 
+// query is given only on the first render, so a re-classified box is never re-classified again.
+async function show(hit, anchor, query) {
   const host = el('div');
   const box = el('div', '', { className: 'box' });
   const links = el('div');
   host.attachShadow({ mode: 'closed' }).append(el('style', CSS), box);
-  box.append(el('h2', `Spesifikasi: ${hit.name}`), links);
+  box.append(el('h2', `${hit.category.label.split(' (')[0]} · ${hit.name}`), links);
   for (const [label, domain] of hit.category.sources) links.append(el('a', label, { href: siteSearch(domain, hit.name) }));
   if (hit.official) links.append(el('a', `Situs resmi (${hit.official})`, { href: siteSearch(hit.official, hit.name) }));
   anchor.id === 'rhs' ? anchor.prepend(host) : anchor.before(host);
 
-  const { id } = hit.category;
+  const { id, fields } = hit.category;
   if (id === 'stb') return showStb(box, hit.name);
-  if (id === 'pc' && CHIP_DOMAINS.includes(hit.official)) return showChip(box, hit.name, hit.official);
-  if (id !== 'phone' && id !== 'wearable') return showWiki(box, hit.name);
+  if (id === 'pc' && CHIP_DOMAINS.includes(hit.official)) return showChip(box, hit.name, hit.official, fields);
+  if (id === 'laptop' || id === 'desktop') return showChip(box, hit.name, 'notebookcheck.net', fields);
+  if (!['phone', 'tablet', 'wearable'].includes(id)) return showWiki(box, hit.name, fields);
   const status = el('p', 'Memuat spek dari GSMArena…');
   box.append(status);
   const url = await findGsmUrl(hit.name).catch(() => undefined);
   const specs = url && await chrome.runtime.sendMessage({ specs: url });
-  if (!specs) return void (status.textContent = 'Spek GSMArena tidak ditemukan. Coba tautan di atas.');
+  if (!specs) {
+    // A brand word alone ("motorola", "xiaomi") made this a phone; GSMArena not knowing it hints it's something else.
+    const other = query && await askAi(query);
+    if (other && !['phone', 'tablet', 'wearable'].includes(other.category.id)) {
+      host.remove();
+      return show(other, anchor);
+    }
+    return showAi(status, hit.name, fields, 'Spek GSMArena tidak ditemukan. Coba tautan di atas.');
+  }
 
   status.replaceWith(el('a', `${specs.name} — spek lengkap di GSMArena`, { href: url }), table(specs.rows));
-  if (id === 'phone') await showRoms(box, specs);
+  if (id !== 'wearable') await showRoms(box, specs);
 }
 
 // Only when the word lists miss, AI is set up, and the query is short enough to be a product name.
 async function askAi(query) {
-  if (query.split(/\s+/).length > 8 || !(await chrome.storage.local.get('aiUrl')).aiUrl) return null;
+  if (query.split(/\s+/).length > 8 || !await aiOn()) return null;
   return fromAi(await chrome.runtime.sendMessage({ ai: query, kinds: KINDS }));
 }
+
+const aiOn = async () => Boolean((await chrome.storage.local.get('aiUrl')).aiUrl);
 
 function table(rows) {
   const t = el('table');
@@ -104,20 +118,20 @@ async function showRoms(box, { name, android, note }) {
 }
 
 // Chip makers whose spec pages background.js can read (keep in sync with its CHIP_SITES and the
-// manifest's host_permissions); others go straight to Wikipedia.
+// manifest's host_permissions); others go straight to Wikipedia. notebookcheck.net is there too, for laptops.
 const CHIP_DOMAINS = ['intel.com', 'amd.com', 'mediatek.com', 'qualcomm.com'];
 
-async function showChip(box, name, domain) {
-  const status = el('p', `Memuat spek resmi dari ${domain}…`);
+async function showChip(box, name, domain, fields) {
+  const status = el('p', `Memuat spek dari ${domain}…`);
   box.append(status);
   // Cache first, then maker links Google already shows, then one site: search. null = keep looking, false = miss.
   const ask = urls => chrome.runtime.sendMessage({ chip: name, urls });
   const chip = await ask() ?? await ask(shownLinks(domain)) ?? await ask(await siteLinks(domain, name).catch(() => []));
   if (!chip) {
     status.remove();
-    return showWiki(box, name);
+    return showWiki(box, name, fields);
   }
-  status.replaceWith(el('a', `${chip.name} — spek resmi di ${domain}`, { href: chip.url }), table(chip.rows));
+  status.replaceWith(el('a', `${chip.name} — spek di ${domain}`, { href: chip.url }), table(chip.rows));
 }
 
 function shownLinks(domain) {
@@ -131,12 +145,22 @@ async function siteLinks(domain, name) {
   return res.ok ? [...new Set((await res.text()).match(re))] : [];
 }
 
-async function showWiki(box, name) {
+async function showWiki(box, name, fields) {
   const status = el('p', 'Memuat ringkasan dari Wikipedia…');
   box.append(status);
   const wiki = await chrome.runtime.sendMessage({ wiki: name });
-  if (!wiki) return void (status.textContent = 'Ringkasan tidak ditemukan di Wikipedia. Coba tautan di atas.');
-  status.replaceWith(el('a', `${wiki.label} — ${wiki.title} (Wikipedia)`, { href: wiki.url }), table(wiki.rows));
+  if (wiki) return void status.replaceWith(el('a', `${wiki.label} — ${wiki.title} (Wikipedia)`, { href: wiki.url }), table(wiki.rows));
+  return showAi(status, name, fields, 'Ringkasan tidak ditemukan di Wikipedia. Coba tautan di atas.');
+}
+
+// Last resort when no spec site has the model: the AI fills this category's template (fields).
+async function showAi(status, name, fields, miss) {
+  status.textContent = miss;
+  if (!fields || !await aiOn()) return;
+  status.textContent = 'Tidak ada di sumber spek. Meminta ringkasan ke AI…';
+  const rows = await chrome.runtime.sendMessage({ aispec: name, fields: fields.join(', ') });
+  if (!rows) return void (status.textContent = miss);
+  status.replaceWith(el('p', 'Ringkasan AI, bisa keliru. Cek ulang di tautan di atas.'), table(rows));
 }
 
 async function showStb(box, name) {

@@ -1,91 +1,154 @@
 // Classifies a search query. First match wins, so specific beats generic: stb first ("tv box xiaomi"),
 // device types before phone because "hp" also means handphone ("hp elitedesk", "hp laserjet") and phone
-// brands make other gear ("galaxy watch", "xiaomi cctv", "huawei modem"); camera after phone ("hp kamera bagus").
+// brands make other gear ("galaxy watch", "xiaomi cctv", "xiaomi monitor", "huawei modem", "xiaomi rice cooker",
+// "galaxy tab"); camera after phone ("hp kamera bagus").
+// label: shown in the box and given to the AI classifier; fields: the rows an AI summary fills, in order.
 const CATEGORIES = [
   {
     id: 'stb',
-    hint: 'TV box',
+    label: 'TV box / STB',
     re: /\b(stb|set ?top ?box|tv ?box|android ?box|hg680\w*|b860\w*|x96\w*|h96\w*|tx[0-9]\w*|tanix|mxq\w*|mecool|a95x\w*|t95\w*|hk1|vontar|fiberhome)\b/,
     sources: [['ophub', 'github.com/ophub'], ['Armbian Forum', 'forum.armbian.com'], ['CoreELEC', 'discourse.coreelec.org']],
   },
   {
     id: 'board',
-    hint: 'dev board like Raspberry Pi',
+    label: 'Dev board (Raspberry Pi, Arduino, ESP32)',
     re: /\b(raspberry ?pi|rpi\d*|orange ?pi|banana ?pi|rock ?pi|radxa|jetson|arduino|esp32\w*|esp8266|nodemcu|wemos|stm32\w*)\b/,
     sources: [['HackerBoards', 'hackerboards.com'], ['Arduino Docs', 'docs.arduino.cc'], ['Espressif', 'espressif.com']],
+    fields: ['SoC / MCU', 'CPU', 'RAM', 'Penyimpanan', 'Konektivitas', 'GPIO', 'Daya', 'Rilis'], // AI summary template
   },
   {
     id: 'server',
+    label: 'Server / NAS',
     re: /\b(server|nas|poweredge|proliant|thinksystem|primergy|supermicro|synology|qnap|truenas)\b/,
     sources: [['ServeTheHome', 'servethehome.com'], ['StorageReview', 'storagereview.com']],
+    fields: ['Prosesor', 'RAM maks', 'Bay disk', 'Jaringan', 'Form factor', 'Daya / PSU', 'Rilis'], // AI summary template
   },
   {
     id: 'console',
+    label: 'Konsol game',
     re: /\b(playstation|ps[2-5]|psp|ps ?vita|xbox|nintendo|steam ?deck|rog ally|legion go)\b/,
     sources: [['IGN', 'ign.com'], ['Digital Foundry', 'eurogamer.net']],
+    fields: ['Prosesor', 'Grafis', 'RAM', 'Penyimpanan', 'Resolusi maks', 'Konektivitas', 'Rilis'], // AI summary template
   },
   {
     id: 'desktop',
+    label: 'PC desktop',
     re: /\b(mini ?pc|desktop|pc rakitan|all ?in ?one|aio|u?sff|\d+ tower|elitedesk|prodesk|(pro|elite) ?(tower|sff|mini) \d{3}|z[1-8]( mini)? g\d+|optiplex|thinkcentre|thinkstation|ideacentre|veriton|expertcenter|nuc|imac|mac ?mini|mac ?studio|mac ?pro)\b/,
     sources: [['ServeTheHome', 'servethehome.com'], ['Notebookcheck', 'notebookcheck.net']],
+    fields: ['Prosesor', 'Grafis', 'RAM', 'Penyimpanan', 'Port', 'Daya / PSU', 'Dimensi', 'OS', 'Rilis'], // AI summary template
   },
   {
     id: 'laptop',
+    label: 'Laptop',
     re: /\b(laptop|notebook|macbook|matebook|magicbook|chromebook|ultrabook|thinkpad|ideapad|yoga|legion|loq|thinkbook|vivobook|zenbook|expertbook|rog|tuf|aspire|swift|nitro|predator|travelmate|pavilion|victus|omen|envy|spectre|elitebook|probook|zbook|dragonfly|latitude|inspiron|vostro|xps|precision|alienware|katana|surface|galaxy ?book|netbook|axioo|advan)\b/,
     sources: [['Notebookcheck', 'notebookcheck.net'], ['LaptopMedia', 'laptopmedia.com']],
+    fields: ['Prosesor', 'Grafis', 'RAM', 'Penyimpanan', 'Layar', 'Port', 'Baterai', 'Berat', 'OS', 'Rilis'], // AI summary template
   },
   {
     id: 'tv',
+    label: 'TV',
     re: /\b(tv|televisi|bravia)\b/,
     sources: [['RTINGS', 'rtings.com'], ['DisplaySpecifications', 'displayspecifications.com']],
+    fields: ['Ukuran', 'Panel', 'Resolusi', 'Refresh rate', 'HDR', 'Sistem operasi', 'Port', 'Audio', 'Rilis'], // AI summary template
+  },
+  {
+    id: 'monitor',
+    label: 'Monitor',
+    re: /\b(monitor|odyssey|ultragear|ultrasharp|proart|predator x\w*)\b/,
+    sources: [['RTINGS', 'rtings.com'], ['DisplaySpecifications', 'displayspecifications.com']],
+    fields: ['Ukuran', 'Panel', 'Resolusi', 'Refresh rate', 'Waktu respons', 'Kecerahan', 'Gamut warna', 'Port', 'Rilis'], // AI summary template
   },
   {
     id: 'wearable',
+    label: 'Jam / gelang pintar',
     re: /\b((smart|apple|galaxy|pixel|redmi|xiaomi|mi|huawei|honor|oppo|realme|kids) ?watch|smart ?band|(mi|xiaomi|redmi|huawei|honor) ?band|amazfit|garmin|fitbit)\b/,
     sources: [['GSMArena', 'gsmarena.com'], ['DC Rainmaker', 'dcrainmaker.com']],
+    fields: ['Layar', 'Sensor', 'Baterai', 'Tahan air', 'Konektivitas', 'OS', 'Rilis'], // AI summary template
   },
   {
     id: 'iot',
+    label: 'Perangkat smart home',
     re: /\b(iot|smart ?(home|plug|bulb|lamp|switch|socket|lock|sensor|doorbell)|lampu pintar|cctv|ip ?cam\w*|robot vacuum|sonoff|tuya|zigbee|z-?wave|mijia|aqara|ezviz|imou|tapo|google (nest|home)|echo dot|alexa|broadlink|shelly|switchbot|roborock|ecovacs)\b/,
     sources: [['Home Assistant', 'home-assistant.io'], ['Tasmota Templates', 'templates.blakadder.com'], ['Zigbee2MQTT', 'zigbee2mqtt.io']],
+    fields: ['Protokol', 'Daya', 'Fitur', 'Integrasi (Home Assistant dll.)', 'Firmware alternatif', 'Rilis'], // AI summary template
+  },
+  {
+    id: 'appliance',
+    label: 'Peralatan rumah tangga',
+    re: /\b(kulkas|lemari es|freezer|showcase|mesin cuci|ac (split|portable|inverter|standing|\d+(\/\d)? ?pk)|air conditioner|microwave|oven|air ?fryer|rice cooker|magic ?com|blender|juicer|mixer|kipas angin|dispenser|setrika|vacuum cleaner|water heater|kompor (listrik|induksi|gas)|air purifier|dehumidifier|pompa air)\b/,
+    sources: [['Pricebook', 'pricebook.co.id'], ['RTINGS', 'rtings.com']],
+    fields: ['Tipe', 'Kapasitas', 'Daya listrik', 'Fitur', 'Dimensi', 'Berat', 'Rilis'], // AI summary template
   },
   {
     id: 'audio',
+    label: 'Audio',
     re: /\b(tws|earbuds?|buds\d*|earphones?|headphones?|headsets?|speakers?|soundbar|airpods|jbl|bose)\b/,
     sources: [['RTINGS', 'rtings.com'], ['SoundGuys', 'soundguys.com']],
+    fields: ['Tipe', 'Driver', 'Konektivitas', 'Codec', 'ANC', 'Baterai', 'Tahan air', 'Rilis'], // AI summary template
   },
   {
     id: 'printer',
+    label: 'Printer / scanner',
     re: /\b(printer|scanner|pixma|ecotank|laserjet|deskjet|officejet|inkjet)\b/,
     sources: [['RTINGS', 'rtings.com'], ['PCMag', 'pcmag.com']],
+    fields: ['Tipe', 'Fungsi', 'Kecepatan cetak', 'Resolusi', 'Konektivitas', 'Tinta / toner', 'Rilis'], // AI summary template
   },
   {
     id: 'network',
+    label: 'Router / modem',
     re: /\b(router|modem|mifi|access ?point|mikrotik|routerboard|tp-?link|ubiquiti|unifi)\b/,
     sources: [['OpenWrt', 'openwrt.org'], ['WikiDevi', 'wikidevi.wi-cat.ru']],
+    fields: ['Standar Wi-Fi', 'Kecepatan', 'Port', 'Chipset', 'Antena', 'OpenWrt', 'Rilis'], // AI summary template
   },
   {
-    id: 'vehicle',
-    hint: 'car or motorbike',
-    re: /\b(motor|mobil|sepeda motor|skuter|scooter)\b/,
+    id: 'radio',
+    label: 'HT / radio komunikasi',
+    re: /\b(ht|handy ?talk(y|ie)|walkie ?talkie|two ?way radio|radio (rig|komunikasi|ht)|baofeng|icom|alinco|hytera|uv-?\d+\w*|[uv]hf)\b/,
+    sources: [['RadioReference', 'wiki.radioreference.com'], ['Miklor', 'miklor.com']],
+    fields: ['Frekuensi', 'Daya pancar', 'Jumlah kanal', 'Mode (analog / digital)', 'Baterai', 'Tahan air / debu', 'Fitur', 'Rilis'], // AI summary template
+  },
+  {
+    id: 'motorcycle',
+    label: 'Motor',
+    re: /\b(sepeda motor|motor|motorcycle|skuter|scooter|nmax|pcx|vario|scoopy|aerox|xmax|vespa)\b/,
+    sources: [['Oto.com', 'oto.com'], ['GridOto', 'gridoto.com']],
+    fields: ['Mesin', 'Kapasitas mesin', 'Tenaga', 'Torsi', 'Transmisi', 'Konsumsi BBM', 'Kapasitas tangki', 'Berat', 'Rem', 'Fitur', 'Tahun'], // AI summary template
+  },
+  {
+    id: 'car',
+    label: 'Mobil',
+    re: /\b(mobil|avanza|xenia|innova|fortuner|pajero|xpander|ertiga|brio|calya|sigra|ayla|agya|terios|alphard|wuling)\b/,
     sources: [['Oto.com', 'oto.com'], ['Carmudi', 'carmudi.co.id']],
+    fields: ['Mesin', 'Tenaga', 'Torsi', 'Transmisi', 'Penggerak', 'Konsumsi BBM', 'Kapasitas penumpang', 'Dimensi', 'Fitur keselamatan', 'Tahun'], // AI summary template
+  },
+  {
+    id: 'tablet',
+    label: 'Tablet',
+    re: /\b(tablet|tab|ipad|matepad|(xiaomi|redmi|honor|oppo|realme|lenovo|huawei|oneplus) pad\w*)\b/,
+    sources: [['GSMArena', 'gsmarena.com'], ['Notebookcheck', 'notebookcheck.net']],
+    fields: ['Rilis', 'Layar', 'Chipset', 'RAM / Memori', 'Kamera belakang', 'Baterai', 'Stylus', 'OS', 'Berat'], // AI summary template
   },
   {
     id: 'phone',
-    hint: 'phone or tablet',
-    re: /\b(hp|handphone|smartphone|ponsel|tablet|tab|ipad|iphone|galaxy|redmi|poco|xiaomi|oppo|vivo|realme|infinix|tecno|itel|pixel|oneplus|huawei|honor|nokia|motorola|moto|blackberry|lumia|symbian|windows phone)\b/,
+    label: 'HP / smartphone',
+    re: /\b(hp|handphone|smartphone|ponsel|iphone|galaxy|redmi|poco|xiaomi|oppo|vivo|realme|infinix|tecno|itel|pixel|oneplus|huawei|honor|nokia|motorola|moto|blackberry|lumia|symbian|windows phone)\b/,
     sources: [['GSMArena', 'gsmarena.com'], ['PhoneArena', 'phonearena.com']],
+    fields: ['Rilis', 'Layar', 'Chipset', 'RAM / Memori', 'Kamera belakang', 'Kamera depan', 'Baterai', 'OS', 'Berat'], // AI summary template
   },
   {
     id: 'camera',
+    label: 'Kamera',
     re: /\b(kamera|camera|mirrorless|dslr|gopro|action ?cam|lumix|eos)\b/,
     sources: [['DPReview', 'dpreview.com'], ['CameraDecision', 'cameradecision.com']],
+    fields: ['Sensor', 'Resolusi', 'Mount lensa', 'ISO', 'Autofokus', 'Burst', 'Video', 'Layar', 'Jendela bidik', 'Baterai', 'Berat', 'Rilis'], // AI summary template
   },
   {
     id: 'pc',
-    hint: 'PC part or chip: CPU, GPU, SoC, SSD, RAM, monitor',
-    re: /\b(cpu|processor|prosesor|gpu|vga|rtx ?\d*|gtx ?\d*|rx ?\d{3,4}|radeon|geforce|ryzen|i[3579]-?\d*|intel|amd|core ?ultra|celeron|pentium|athlon|xeon|epyc|threadripper|apple ?m\d|snapdragon|dimensity|helio|exynos|kirin|unisoc|tensor ?g\d|ssd|nvme|hdd|motherboard|mobo|ddr[345]|psu|monitor)\b/,
+    label: 'Komponen PC / chip (CPU, GPU, SoC, SSD, RAM)',
+    re: /\b(cpu|processor|prosesor|gpu|vga|rtx ?\d*|gtx ?\d*|rx ?\d{3,4}|radeon|geforce|ryzen|i[3579]-?\d*|intel|amd|core ?ultra|celeron|pentium|athlon|xeon|epyc|threadripper|apple ?m\d|snapdragon|dimensity|helio|exynos|kirin|unisoc|tensor ?g\d|ssd|nvme|hdd|motherboard|mobo|ddr[345]|psu)\b/,
     sources: [['TechPowerUp', 'techpowerup.com'], ['Tom\'s Hardware', 'tomshardware.com']],
+    fields: ['Tipe', 'Arsitektur', 'Inti / thread', 'Clock', 'Memori', 'TDP / daya', 'Socket / slot', 'Rilis'], // AI summary template
   },
 ];
 
@@ -129,7 +192,7 @@ const BRANDS = [
 ];
 
 // Shopping words that would pollute a spec lookup.
-const NOISE = /\b(stb|set ?top ?box|tv ?box|android ?box|hp|handphone|harga|bekas|second|seken|baru|jual|murah|spek|spesifikasi|specs?|review|original|ori|garansi|resmi|inter|mulus|terbaru)\b/g;
+const NOISE = /\b(sepeda motor|motor|mobil|ht|handy ?talk(y|ie)|stb|set ?top ?box|tv ?box|android ?box|hp|handphone|harga|bekas|second|seken|baru|jual|murah|spek|spesifikasi|specs?|review|original|ori|garansi|resmi|inter|mulus|terbaru)\b/g;
 
 function detect(query) {
   const q = query.toLowerCase();
@@ -149,4 +212,4 @@ function fromAi(ai) {
 
 const brandOf = q => BRANDS.find(([re]) => re.test(q))?.[1];
 // Category list for the AI prompt.
-const KINDS = CATEGORIES.map(c => (c.hint ? `${c.id} (${c.hint})` : c.id)).join(', ');
+const KINDS = CATEGORIES.map(c => `${c.id} (${c.label})`).join(', ');
